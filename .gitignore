@@ -1,0 +1,17 @@
+# Secrets: each holds a password, token or private link. Never upload these.
+token.txt
+email_account.txt
+calendar_url.txt
+telegram.txt
+
+# Personal data: chats, email copy, calendar copy, events N added
+*.db
+calendar/
+
+# Big downloadable files (python download_voice_models.py fetches them again)
+models/
+
+# Python's temporary files
+__pycache__/
+*.pyc
+.venv/

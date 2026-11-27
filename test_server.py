@@ -1,0 +1,103 @@
+﻿"""Self-check for server.py. Uses a throwaway database and a fake model, so it runs in seconds.
+
+Run:  python test_server.py
+"""
+import os
+import tempfile
+
+os.environ["JARVIS_DB"] = os.path.join(tempfile.mkdtemp(), "test.db")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+import server  # noqa: E402
+
+c = TestClient(server.app)
+auth = {"Authorization": f"Bearer {server.TOKEN}"}
+
+# 1. No token or a wrong token is refused on every route
+assert c.post("/chat", json={"message": "hi"}).status_code == 401
+assert c.post("/chat", json={"message": "hi"}, headers={"Authorization": "Bearer wrong"}).status_code == 401
+assert c.get("/messages").status_code == 401
+assert c.post("/chat", json={"message": ""}, headers=auth).status_code == 422  # empty message rejected
+
+
+# 2. Gaming mode: messages are queued and the model is never called
+def must_not_run(messages, **kw):
+    raise AssertionError("model called while gaming")
+
+
+server.gpu_ready, server.ask_model = (lambda: False), must_not_run
+assert c.post("/chat", json={"message": "first"}, headers=auth).json() == {"reply": server.GAMING_REPLY, "queued": True}
+c.post("/chat", json={"message": "second"}, headers=auth)
+got = c.get("/messages", headers=auth).json()
+assert (got["messages"], got["waiting"], got["state"]) == ([], ["first", "second"], "gaming")
+
+# 3. GPU free again: queue answered in order, each answer sees the earlier ones
+seen = []
+
+
+def fake(messages, **kw):
+    seen.append([m["content"] for m in messages])
+    return "reply to " + messages[-1]["content"]
+
+
+server.gpu_ready, server.ask_model = (lambda: True), fake
+assert c.post("/chat", json={"message": "third"}, headers=auth).json() == {"reply": "reply to third", "queued": False}
+assert seen[-1] == ["first", "reply to first", "second", "reply to second", "third"]
+got = c.get("/messages", headers=auth).json()
+assert [m["content"] for m in got["messages"]] == [
+    "first", "reply to first", "second", "reply to second", "third", "reply to third"]
+assert got["waiting"] == [] and got["state"] == ""
+
+
+# 4. Model down: 503, and the message is kept for retry, not lost
+def down(messages, **kw):
+    raise OSError("connection refused")
+
+
+server.ask_model = down
+assert c.post("/chat", json={"message": "fourth"}, headers=auth).status_code == 503
+assert c.get("/messages", headers=auth).json()["waiting"] == ["fourth"]
+
+# 5. Browser sign-in: page refused without token; the link swaps the token for a cookie
+b = TestClient(server.app)
+assert b.get("/").status_code == 401
+assert b.get("/?token=wrong").status_code == 401
+r = b.get(f"/?token={server.TOKEN}", follow_redirects=False)
+assert r.status_code == 303 and r.headers["location"] == "/"
+assert "httponly" in r.headers["set-cookie"].lower() and "samesite=strict" in r.headers["set-cookie"].lower()
+page = b.get("/")  # cookie now sent automatically, no token in the URL
+assert page.status_code == 200 and "<title>N</title>" in page.text
+assert b.get("/messages").status_code == 200
+
+# 6. Live mirror: no token -> websocket refused; with token, every open screen hears about a new message
+from starlette.websockets import WebSocketDisconnect  # noqa: E402
+
+try:
+    with TestClient(server.app).websocket_connect("/ws"):
+        pass
+    raise AssertionError("websocket without token was accepted")
+except WebSocketDisconnect:
+    pass
+
+server.ask_model = fake
+with c.websocket_connect("/ws", headers=auth) as laptop, c.websocket_connect("/ws", headers=auth) as tablet:
+    assert c.post("/chat", json={"message": "mirror"}, headers=auth).json()["reply"] == "reply to mirror"
+    assert laptop.receive_text() == "changed" and tablet.receive_text() == "changed"
+assert server.clients == {}  # closed screens are forgotten
+
+# 8. Brain stays loaded but steps aside for games (numbers in MiB, card 8151)
+assert server.gpu_plan(used_mib=6900, model_mib=6500, free_mib=1251, loaded=True) is None      # N + browser
+assert server.gpu_plan(used_mib=7900, model_mib=4800, free_mib=251, loaded=True) == "unload"   # a game grows
+assert server.gpu_plan(used_mib=6000, model_mib=0, free_mib=2151, loaded=False) is None        # game running
+assert server.gpu_plan(used_mib=200, model_mib=0, free_mib=7951, loaded=False) == "load"       # game closed
+
+# 7. Dashboard: token required; schedule and diagnostics in the shape the page draws
+assert TestClient(server.app).get("/dashboard").status_code == 401
+dash = c.get("/dashboard", headers=auth).json()
+assert set(dash) == {"date", "plan", "events", "system"}
+assert set(dash["system"]) == {"battery", "gpu", "net_ms", "unread", "email", "state"}
+bat = dash["system"]["battery"]
+assert bat is None or (bat["percent"] is None or 0 <= bat["percent"] <= 100)
+
+print("all checks passed")

@@ -1,0 +1,8 @@
+# Versions this project was built and tested with (Python 3.12, Windows 11)
+fastapi[standard]==0.165.0
+icalendar==7.3.2
+recurring-ical-events==3.8.2
+faster-whisper==1.2.1
+av==19.0.2
+kokoro-onnx==0.6.1
+numpy==2.5.5
