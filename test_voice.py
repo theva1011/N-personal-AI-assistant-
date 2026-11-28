@@ -29,11 +29,21 @@ assert c.post("/voice/listen", content=b"", headers=auth).status_code == 413
 assert c.post("/voice/speak", json={"text": ""}, headers=auth).status_code == 422
 
 # 3. Missing models: a clear message instead of a crash
-real_dir = voice.WHISPER_DIR
-voice.WHISPER_DIR = real_dir.with_name("not-there")
+real_dir = voice.CPU_DIR
+voice.CPU_DIR = real_dir.with_name("not-there")
 r = c.post("/voice/speak", json={"text": "hi"}, headers=auth)
 assert r.status_code == 503 and "download_voice_models.py" in r.json()["detail"]
-voice.WHISPER_DIR = real_dir
+voice.CPU_DIR = real_dir
+
+# 3b. Wake word: "Hey N" the many ways Whisper writes it; anything else is ignored
+for said, command in (("Hey N, play Believer.", "Play Believer."), ("hey, en what's my plan", "What's my plan"),
+                      ("Okay N. Pause the music", "Pause the music"), ("Hey and open Spotify", "Open Spotify"),
+                      ("Hei En, open Google Chrome.", "Open Google Chrome."), ("HeyN Open Chrome", "Open Chrome"),
+                      ("Hey N.", "")):
+    assert voice.wake(said) == (True, command), (said, voice.wake(said))
+for said in ("And then we went to the hostel", "Hey Nandhini, come here", "I said hey", "", "N is great",
+             "Hey, can you open Brave?", "Heyy man what's up", "Hello Mary"):
+    assert voice.wake(said) == (False, ""), said
 
 # 4. Real round trip: N says a sentence, then N hears its own recording
 t = time.time()
@@ -59,5 +69,22 @@ print(f"live pass: {time.time() - t:.1f}s -> {live!r}")
 assert "math" in live.lower(), live
 
 assert c.post("/voice/listen", content=b"not audio at all", headers=auth).status_code == 400
+
+# 5. Hands-free: a real "Hey N ..." recording is recognised and split; other speech is not
+hey = c.post("/voice/speak", json={"text": "Hey N, what's on my calendar today?"}, headers=auth).content
+t = time.time()
+r = c.post("/voice/listen?wake=true", content=hey, headers=auth).json()
+print(f"wake pass: {time.time() - t:.1f}s -> {r}")
+assert r["wake"] and "calendar" in r["command"].lower(), r
+other = c.post("/voice/speak", json={"text": "I think we should order pizza tonight."}, headers=auth).content
+assert c.post("/voice/listen?wake=true", content=other, headers=auth).json()["wake"] is False
+
+# 6. Games: big Whisper leaves the graphics card and the processor model takes over
+gpu_model = voice.final_ear()[0]
+voice.release_gpu()
+assert voice.GPU_DIR not in voice._ears and voice.final_ear()[0] is not gpu_model
+assert "maths" in voice.listen(r_clip := c.post("/voice/speak", json={"text": "Revise maths."}, headers=auth).content).lower()
+voice.use_gpu()
+print("on GPU:", voice.HAS_GPU_LIBS and voice.GPU_DIR.exists())
 
 print("all checks passed")

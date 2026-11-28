@@ -134,9 +134,12 @@
     resize: none; font: 18px/1.4 var(--font); color: var(--text); background: rgba(0, 0, 0, .35);
     border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px;
   }
-  .vbox textarea[readonly] { color: var(--muted); }
+  .vbox textarea:focus { border-color: var(--amber); outline: none; box-shadow: 0 0 0 1px var(--amber); }
+  .vbox.live textarea { color: var(--muted); }  /* grey while still filling in; bright once you edit or it's final */
   .vtools { display: flex; justify-content: flex-end; gap: 8px; }
   .vtools .chip { min-height: 44px; padding: 0 16px; }
+  a.chip { display: inline-flex; align-items: center; text-decoration: none; }
+  a.chip[hidden] { display: none; }
   .hint { position: absolute; bottom: 4px; font-size: 13px; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
 
   /* ---------- quick actions ---------- */
@@ -226,6 +229,11 @@
       <button class="chip" id="sync" type="button">Sync now</button>
     </div>
     <div class="row">
+      <span class="label">Music</span>
+      <span class="sub" id="music">--</span>
+      <a class="chip" id="sp-connect" href="/spotify/login" hidden>Connect</a>
+    </div>
+    <div class="row">
       <span class="label">GPU</span>
       <div class="bar" aria-hidden="true"><b id="gpu-bar"></b></div>
       <span class="value" id="gpu">--</span>
@@ -241,6 +249,8 @@
   <div class="status">
     <div class="pair"><span class="label">Assistant</span><strong id="link">Connecting</strong></div>
     <div class="status-tools">
+      <button class="chip" id="game" type="button" aria-pressed="false" title="Frees the graphics card for a game">🎮 Game mode: off</button>
+      <button class="chip" id="handsfree" type="button" aria-pressed="false">👂 Hey N: off</button>
       <button class="chip" id="full" type="button" aria-label="Fullscreen">⛶ Full</button>
     </div>
     <span class="sub" id="status" role="status"></span>
@@ -288,10 +298,10 @@
     <!-- live transcript: fills in while you talk; fix any wrong word, then send -->
     <form class="vbox panel" id="vform" hidden>
       <label for="vtext" class="label" id="vlabel">Listening…</label>
-      <textarea id="vtext" rows="2" maxlength="4000" readonly></textarea>
+      <textarea id="vtext" rows="2" maxlength="4000"></textarea>
       <div class="vtools">
         <button class="chip" type="button" id="vcancel">Cancel</button>
-        <button class="chip" type="submit" id="vsend" disabled>Send ➤</button>
+        <button class="chip" type="submit" id="vsend">Send ➤</button>
       </div>
     </form>
   </main>
@@ -380,10 +390,28 @@ async function load() {
   } catch (e) { status.textContent = e.message; }
 }
 
+let gameOn = false;
 function showState(state) {
   document.body.classList.toggle('thinking', state === 'thinking');
-  $('ai-state').textContent = { thinking: 'Processing', gaming: 'GPU busy' }[state] || 'Active';
+  $('ai-state').textContent = gameOn ? 'Game mode' : { thinking: 'Processing', gaming: 'GPU busy' }[state] || 'Active';
 }
+function showGame(on) {
+  gameOn = on;
+  $('game').textContent = on ? '🎮 Game mode: on' : '🎮 Game mode: off';
+  $('game').setAttribute('aria-pressed', String(on));
+}
+// One tap before a game: N's brain and big Whisper leave the graphics card and stay off until tapped again.
+// Clear commands ("Hey N, next song", "pause") still work while gaming; questions wait until you're back.
+$('game').onclick = async () => {
+  const b = $('game'), on = !gameOn;
+  b.disabled = true; b.textContent = on ? '🎮 Freeing card…' : '🎮 Loading N… (up to ~45 s)';
+  try { showGame((await api('/gamemode', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                           body: JSON.stringify({ on }) })).game_mode); }
+  catch (err) { status.textContent = err.message; showGame(gameOn); }
+  b.disabled = false;
+  status.textContent = gameOn ? 'Game mode: graphics card is free. "Hey N, next song" still works.' : '';
+  loadDash();
+};
 
 let spoken = false;  // true when the message came from the mic, so the reply is read aloud
 async function ask(text, aloud = false) {
@@ -463,10 +491,14 @@ function drawSystem(s) {
   $('net-ms').textContent = online && s.net_ms ? `${s.net_ms} ms` : '-- ms';
   $('mail').textContent = `${s.unread} unread · ${t}`;
   $('mail').title = e.error || '';
+  $('music').textContent = { connected: 'Spotify connected', 'not connected': 'Spotify not connected',
+                             'not set up': 'Spotify not set up (see README)' }[s.spotify] || '--';
+  $('sp-connect').hidden = s.spotify !== 'not connected';
 
   const g = s.gpu;
   $('gpu').textContent = g ? `${(g.used_mib / 1024).toFixed(1)}/${(g.total_mib / 1024).toFixed(0)} GB · ${g.temp_c}°C` : 'n/a';
   $('gpu-bar').style.width = g ? `${Math.round(100 * g.used_mib / g.total_mib)}%` : '0';
+  if (!$('game').disabled) showGame(!!s.game_mode);
   showState(s.state);
 }
 
@@ -536,18 +568,30 @@ async function synth(text) {
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || 'Could not speak');
   return r.blob();
 }
+let playing = null;  // the sentence being spoken now, so it can be cut off
 function play(blob) {
   return new Promise(resolve => {
     const el = new Audio(URL.createObjectURL(blob));
     audio();
     follow(actx.createMediaElementSource(el), true);
-    el.onended = el.onerror = () => { release(); resolve(); };
+    el.onended = el.onerror = el.onpause = () => { if (playing === el) playing = null; release(); resolve(); };
+    playing = el;
     el.play().catch(resolve);
   });
 }
+function stopSpeech() {  // you talked over N: it goes quiet at once
+  speech++;
+  if (playing) playing.pause();
+  speaking = false;
+}
 let speech = 0;  // a newer reply stops an older one
+let speaking = false;  // while N talks, only "Hey N ..." or "stop" from you counts (N doesn't say those)
+const SPOKEN_SENTENCES = 3;  // longer replies: the rest stays on screen
 async function say(text) {
-  const me = ++speech, parts = sentences(text);
+  let parts = sentences(text);
+  if (parts.length > SPOKEN_SENTENCES) parts = [...parts.slice(0, SPOKEN_SENTENCES), 'The rest is on screen.'];
+  const me = ++speech;
+  speaking = true;
   try {
     let next = parts.length ? synth(parts[0]) : null;
     for (let i = 0; i < parts.length && me === speech; i++) {
@@ -556,6 +600,7 @@ async function say(text) {
       if (me === speech) await play(blob);
     }
   } catch (err) { status.textContent = err.message; }
+  finally { if (me === speech) setTimeout(() => { speaking = false; }, 400); }  // let the room's echo die down
 }
 
 const canvas = $('wave'), g2 = canvas.getContext('2d');
@@ -598,6 +643,15 @@ function frame(t) {
 const mic = $('mic'), reactor = $('reactor');
 const vform = $('vform'), vtext = $('vtext'), vsend = $('vsend'), vlabel = $('vlabel');
 let recorder = null, liveBusy = false, take = 0;
+let edited = false;  // once you type in the box, N stops replacing your words with its own
+let autoSend = null;  // hands-free: sends by itself unless you touch the text
+function holdAutoSend() {
+  if (!autoSend) return;
+  clearTimeout(autoSend); autoSend = null;
+  vlabel.textContent = '✎ Fix any word, then Send';
+}
+vtext.oninput = () => { edited = true; vform.classList.remove('live'); holdAutoSend(); };
+vtext.onfocus = holdAutoSend;
 async function toggleMic() {
   if (recorder) { recorder.stop(); return; }
   if (chat.open) chat.close();  // the transcript box sits under the reactor
@@ -615,7 +669,7 @@ async function toggleMic() {
     if (recorder && !liveBusy) {
       liveBusy = true;
       api('/voice/listen?live=true', { method: 'POST', body: new Blob(chunks) })
-        .then(({ text }) => { if (recorder && me === take && text) vtext.value = text; })
+        .then(({ text }) => { if (recorder && me === take && text && !edited) vtext.value = text; })
         .catch(() => {}).finally(() => { liveBusy = false; });
     }
   };
@@ -623,36 +677,163 @@ async function toggleMic() {
     stream.getTracks().forEach(t => t.stop());
     release();
     recorder = null; mic.textContent = '🎤'; $('hint').textContent = 'Tap the core to speak';
-    vlabel.textContent = 'Checking words…';
+    if (me !== take) return;  // sent or cancelled while still recording
+    vlabel.textContent = edited ? '✎ Your edit is kept: Send when ready' : 'Checking words…';
     try {
       const { text } = await api('/voice/listen', { method: 'POST', body: new Blob(chunks) });
       if (me !== take) return;
-      vtext.value = text || vtext.value;
-      if (!vtext.value) { closeVoice(); status.textContent = "Didn't catch that. Try again."; return; }
-      vlabel.textContent = 'Fix any wrong word, then send';
-      vtext.readOnly = false; vsend.disabled = false;
+      if (!edited) vtext.value = text || vtext.value;  // the more accurate pass, unless you already fixed it
+      vform.classList.remove('live');
+      if (!vtext.value.trim()) { closeVoice(); status.textContent = "Didn't catch that. Try again."; return; }
+      vlabel.textContent = '✎ Tap the text to fix any word, then Send';
       vtext.focus(); vtext.setSelectionRange(vtext.value.length, vtext.value.length);
     } catch (err) { closeVoice(); status.textContent = err.message; }
   };
-  vtext.value = ''; vtext.readOnly = true; vsend.disabled = true; vlabel.textContent = 'Listening… tap the core when done';
+  vtext.value = ''; edited = false; vform.classList.add('live');
+  vlabel.textContent = '✎ Listening… you can type here too; tap the core when done';
   vform.hidden = false; $('hint').hidden = true;
   recorder.start(700);  // a chunk every 0.7 s feeds the live words
   mic.textContent = '⏹'; $('hint').textContent = 'Recording… tap again to stop';
 }
-function closeVoice() { vform.hidden = true; $('hint').hidden = false; take++; }
+function closeVoice() { clearTimeout(autoSend); autoSend = null; vform.hidden = true; $('hint').hidden = false; take++; }
 vform.onsubmit = e => {
   e.preventDefault();
   const text = vtext.value.trim();
   if (!text) return;
+  if (recorder) recorder.stop();  // Send while still recording: stop and send exactly what the box says
   closeVoice();
   ask(text, true);
 };
 vtext.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); vform.requestSubmit(); } };
 $('vcancel').onclick = () => { if (recorder) { take++; recorder.stop(); } closeVoice(); };
+
+// ---------- hands-free: just say "Hey N, ..." ----------
+// The mic stays on; a simple loudness detector cuts the sound into sentences. Each sentence goes to the
+// laptop (never online), and only one that starts with "Hey N" is acted on. Saying just "Hey N" makes N
+// answer "Yes?" and take the next sentence as the request.
+const hfBtn = $('handsfree');
+const HF_KEY = 'n-handsfree', TAP = `class Tap extends AudioWorkletProcessor {
+  process(inputs) { const c = inputs[0][0]; if (c) this.port.postMessage(c.slice(0)); return true; } }
+  registerProcessor('tap', Tap);`;
+let hf = null, armedUntil = 0;  // hf: the running listener; armed: "Hey N" heard, waiting for the request
+
+function wav(frames, rate) {  // the sentence -> 16 kHz 16-bit WAV, what Whisper wants
+  const all = new Float32Array(frames.reduce((n, f) => n + f.length, 0));
+  let o = 0; for (const f of frames) { all.set(f, o); o += f.length; }
+  const step = rate / 16000, n = Math.floor(all.length / step), out = new DataView(new ArrayBuffer(44 + n * 2));
+  const txt = (p, s) => [...s].forEach((ch, i) => out.setUint8(p + i, ch.charCodeAt(0)));
+  txt(0, 'RIFF'); out.setUint32(4, 36 + n * 2, true); txt(8, 'WAVEfmt '); out.setUint32(16, 16, true);
+  out.setUint16(20, 1, true); out.setUint16(22, 1, true); out.setUint32(24, 16000, true); out.setUint32(28, 32000, true);
+  out.setUint16(32, 2, true); out.setUint16(34, 16, true); txt(36, 'data'); out.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) {
+    const v = Math.max(-1, Math.min(1, all[Math.floor(i * step)]));
+    out.setInt16(44 + i * 2, v * 32767, true);
+  }
+  return new Blob([out], { type: 'audio/wav' });
+}
+
+const STOP = /^\W*(?:(?:ok(?:ay)?|n|hey n)\W+)?(?:stop|wait|enough|be quiet|quiet|shut up|cancel|that's enough)\W*$/i;
+function heard(frames) {
+  if (recorder || !vform.hidden || (send.disabled && !speaking)) return;  // busy with you already
+  const armed = Date.now() < armedUntil, overN = speaking;  // overN: you spoke while N was talking
+  api('/voice/listen?wake=true', { method: 'POST', body: wav(frames, actx.sampleRate) }).then(r => {
+    if (overN || speaking) {  // N's own voice never says "Hey N" or "stop", so only these interrupt it
+      if (STOP.test(r.text)) { stopSpeech(); return; }
+      if (!r.wake) return;
+      stopSpeech();
+    }
+    if (r.wake && r.command) command(r.command);
+    else if (r.wake) { armedUntil = Date.now() + 8000; $('hint').textContent = 'Yes? Say your request'; say('Yes?'); }
+    // after a bare "Hey N": the next sentence is the request, but not a stray scrap like "you,"
+    else if (armed && r.text.split(/\s+/).filter(w => /\w/.test(w)).length >= 2) { armedUntil = 0; command(r.text); }
+  }).catch(() => {});
+}
+
+function command(text) {  // show it for a moment so a wrong word can still be fixed, then send
+  if (chat.open) chat.close();
+  vtext.value = text; edited = false; vform.classList.remove('live');
+  vlabel.textContent = '✎ Sending in 2 s… tap the text to change it';
+  vform.hidden = false; $('hint').hidden = true; $('hint').textContent = 'Say "Hey N, …"';
+  autoSend = setTimeout(() => { autoSend = null; vform.requestSubmit(); }, 2000);
+}
+
+async function startHandsFree() {
+  audio();
+  await actx.resume();
+  if (actx.state !== 'running') throw new Error('click anywhere to start');
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  if (!startHandsFree.loaded) {
+    await actx.audioWorklet.addModule(URL.createObjectURL(new Blob([TAP], { type: 'application/javascript' })));
+    startHandsFree.loaded = true;
+  }
+  const src = actx.createMediaStreamSource(stream), tap = new AudioWorkletNode(actx, 'tap'), mute = actx.createGain();
+  mute.gain.value = 0;  // the graph must reach the speakers to run, but silently
+  src.connect(tap); tap.connect(mute); mute.connect(actx.destination);
+  const show = actx.createGain();  // your voice for the voice feed and the core, while you're talking
+  src.connect(show);
+  const showVoice = on => {
+    if (on && !speaking && source !== show) follow(show, false);
+    else if (!on && source === show) release();
+  };
+  const per = Math.round(actx.sampleRate * 0.02);  // 20 ms frames
+  let acc = [], accN = 0, floor = 0.004, loudRun = 0, quiet = 0, pre = [], seg = null;
+  tap.port.onmessage = ({ data }) => {
+    acc.push(data); accN += data.length;
+    if (accN < per) return;
+    const f = new Float32Array(accN); let o = 0; for (const a of acc) { f.set(a, o); o += a.length; }
+    acc = []; accN = 0;
+    let sum = 0; for (const v of f) sum += v * v;
+    const rms = Math.sqrt(sum / f.length), loud = rms > Math.max(0.012, floor * 3);
+    if (!seg) {
+      if (!loud) floor = floor * 0.98 + rms * 0.02;  // follows the room's background noise
+      pre.push(f); if (pre.length > 15) pre.shift();  // keep 0.3 s before speech starts
+      loudRun = loud ? loudRun + 1 : 0;
+      if (loudRun >= 3) { seg = pre; pre = []; quiet = 0; showVoice(true); }
+    } else {
+      seg.push(f); quiet = loud ? 0 : quiet + 1;
+      if (quiet >= 40 || seg.length >= 750) {  // 0.8 s of quiet ends the sentence; 15 s at most
+        if (seg.length >= 30) heard(seg);  // under 0.6 s: a cough or a click
+        seg = null; loudRun = 0; showVoice(false);
+      }
+    }
+  };
+  hf = { stream, nodes: [src, tap, mute, show] };
+}
+
+function stopHandsFree() {
+  if (!hf) return;
+  if (hf.nodes.includes(source)) release();  // stop showing the mic on the voice feed
+  hf.stream.getTracks().forEach(t => t.stop());
+  hf.nodes.forEach(n => n.disconnect());
+  hf = null;
+}
+
+async function setHandsFree(on) {
+  try { localStorage.setItem(HF_KEY, on ? '1' : '0'); } catch {}
+  if (on && !hf) {
+    try { await startHandsFree(); }
+    catch (err) {
+      status.textContent = /click/.test(err.message) ? 'Click anywhere to start "Hey N"' : 'Microphone blocked: allow it in the browser.';
+      if (/click/.test(err.message)) document.addEventListener('pointerdown', () => setHandsFree(true), { once: true });
+      return;
+    }
+  }
+  if (!on) stopHandsFree();
+  hfBtn.textContent = on ? '👂 Hey N: on' : '👂 Hey N: off';
+  hfBtn.setAttribute('aria-pressed', String(on));
+  $('hint').textContent = on ? 'Say "Hey N, …" or tap the core' : 'Tap the core to speak';
+  if (on) status.textContent = '';
+}
+
 if (navigator.mediaDevices?.getUserMedia && window.MediaRecorder) {
   mic.onclick = reactor.onclick = toggleMic;
+  hfBtn.onclick = () => setHandsFree(!hf);
+  let saved = '1';  // on by default
+  try { saved = localStorage.getItem(HF_KEY) ?? '1'; } catch {}
+  if (saved === '1') setHandsFree(true);
 } else {
-  mic.hidden = true;
+  mic.hidden = true; hfBtn.hidden = true;
   reactor.dataset.mic = 'off';
   reactor.setAttribute('aria-label', 'N');
   $('hint').textContent = 'Voice works on the laptop screen';

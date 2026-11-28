@@ -3,6 +3,7 @@ token.txt
 email_account.txt
 calendar_url.txt
 telegram.txt
+spotify.txt
 
 # Personal data: chats, email copy, calendar copy, events N added
 *.db
@@ -10,6 +11,10 @@ calendar/
 
 # Big downloadable files (python download_voice_models.py fetches them again)
 models/
+
+# The app's own files: server output and N's window profile (sign-in cookie, mic permission)
+logs/
+.app-profile/
 
 # Python's temporary files
 __pycache__/

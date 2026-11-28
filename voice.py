@@ -1,11 +1,16 @@
-"""Voice, fully offline, on the processor so the graphics card stays free for N's brain.
+"""Voice, fully offline.
 
-listen(): speech -> text with faster-whisper: "tiny.en" for the live words while you talk, "base.en" for
-the final text, which you can correct before sending. speak(): text -> WAV with Kokoro-82M.
-(On this laptop's processor large-v3-turbo took ~10 s and small ~3 s per message; base.en is the speed pick.)
-Models stay in memory once loaded; warm() loads them at server start. Get them once:  python download_voice_models.py
+listen(): speech -> text with faster-whisper.
+  - final text: "large-v3-turbo" on the graphics card (~0.5 s, good with accents and slang, ~830 MB of
+    graphics memory next to N's brain). While a game needs the card, it falls back to "base.en" on the processor.
+  - live words while you talk: "tiny.en" on the processor (rough, ~0.3 s).
+speak(): text -> WAV with Kokoro-82M on the processor.
+wake(): splits "Hey N, play Believer" into the wake word and the command, for hands-free use.
+Get the models once:  python download_voice_models.py
 """
+import gc
 import io
+import os
 import re
 import threading
 import wave
@@ -14,20 +19,46 @@ from pathlib import Path
 import numpy as np
 
 MODELS = Path(__file__).parent / "models"
-LIVE_DIR = MODELS / "whisper-tiny.en"  # fast, rough: the words shown while you are still talking
-WHISPER_DIR = MODELS / "whisper-base.en"  # final text when you stop
+LIVE_DIR = MODELS / "whisper-tiny.en"  # live words while you talk (processor)
+GPU_DIR = MODELS / "whisper-large-v3-turbo"  # final words (graphics card)
+CPU_DIR = MODELS / "whisper-base.en"  # final words while a game has the graphics card
 KOKORO_MODEL = MODELS / "kokoro-v1.0.onnx"
 KOKORO_VOICES = MODELS / "voices-v1.0.bin"
 VOICE = "af_heart"  # other Kokoro voices: af_bella, am_michael, bf_emma, bm_george ...
 SPEAK_CHARS = 1500  # shortcut: very long replies are only partly read aloud; read the rest on screen
 
-_ears = {}  # model folder -> (WhisperModel, its lock): live and final can run side by side
+# "Hey N" as Whisper may write it: "Hey N,", "hey, en", "Hei En", "HeyN", "Hey and", "Okay N"...
+WAKE = re.compile(r"^\W*(?:hey|hei|hay|hi|hello|ok|okay|yo)\W*(?:n|en|enn|and|an|ann|anne|in|end|ian|em|m)\b\W*",
+                  re.I)
+WAKE_HINT = "Hey N,"  # given to Whisper as the start of the text: it then spells the wake word the same way
+
+_ears = {}  # model folder -> (WhisperModel, its lock)
 _ears_lock, _mouth_lock = threading.Lock(), threading.Lock()
 _mouth = None
+gpu_allowed = True  # server.py turns this off while a game needs the graphics card
+
+
+def _add_nvidia_dlls():
+    """pip's NVIDIA packages keep their DLLs in site-packages/nvidia/*/bin; Windows must be told where."""
+    try:
+        import nvidia
+    except ImportError:
+        return False
+    found = False
+    for sub in ("cublas", "cudnn", "cuda_nvrtc"):
+        d = Path(nvidia.__path__[0]) / sub / "bin"
+        if d.exists():
+            os.add_dll_directory(str(d))
+            os.environ["PATH"] = str(d) + os.pathsep + os.environ["PATH"]
+            found = True
+    return found
+
+
+HAS_GPU_LIBS = _add_nvidia_dlls()
 
 
 def check_models():
-    missing = [p.name for p in (LIVE_DIR, WHISPER_DIR, KOKORO_MODEL, KOKORO_VOICES) if not p.exists()]
+    missing = [p.name for p in (LIVE_DIR, CPU_DIR, KOKORO_MODEL, KOKORO_VOICES) if not p.exists()]
     if missing:
         raise RuntimeError(f"voice models missing ({', '.join(missing)}): run  python download_voice_models.py")
 
@@ -48,37 +79,75 @@ def decode(audio):
     return np.concatenate(chunks, axis=1).flatten().astype(np.float32) / 32768
 
 
-def ear(folder):
+def ear(folder, gpu=False):
     with _ears_lock:
         if folder not in _ears:
             from faster_whisper import WhisperModel
-            _ears[folder] = (WhisperModel(str(folder), device="cpu", compute_type="int8", cpu_threads=4),
-                             threading.Lock())
+            model = (WhisperModel(str(folder), device="cuda", compute_type="int8_float16") if gpu else
+                     WhisperModel(str(folder), device="cpu", compute_type="int8", cpu_threads=4))
+            _ears[folder] = (model, threading.Lock())
         return _ears[folder]
 
 
-def listen(audio, live=False):
-    """Recorded audio (any format the browser makes, e.g. webm/opus) -> text. Empty if nothing was said.
-    live=True: the quick rough pass shown while you talk."""
+def final_ear():
+    """The big model on the graphics card when allowed and installed, else the processor model."""
+    if gpu_allowed and HAS_GPU_LIBS and GPU_DIR.exists():
+        try:
+            return ear(GPU_DIR, gpu=True)
+        except Exception as e:  # e.g. out of graphics memory: keep working on the processor
+            print("big Whisper on the graphics card failed, using the processor model:", e)
+    return ear(CPU_DIR)
+
+
+def release_gpu():
+    """Free the graphics card for a game; the processor model takes over until use_gpu() again."""
+    global gpu_allowed
+    gpu_allowed = False
+    with _ears_lock:
+        entry = _ears.pop(GPU_DIR, None)
+    if entry:
+        with entry[1]:  # wait for a transcription in progress
+            del entry
+        gc.collect()
+
+
+def use_gpu():
+    global gpu_allowed
+    gpu_allowed = True
+
+
+def listen(audio, live=False, hint=None):
+    """Recorded audio (any format the browser makes) -> text. Empty if nothing was said.
+    live=True: the quick rough pass shown while you talk. hint: words Whisper should expect (WAKE_HINT)."""
     check_models()
     samples = decode(audio)
     if samples.size < 1600:  # under 0.1 s: nothing to hear
         return ""
-    model, lock = ear(LIVE_DIR if live else WHISPER_DIR)
+    model, lock = ear(LIVE_DIR) if live else final_ear()
     with lock:
         # vad_filter skips silence; the final pass searches harder (beam 5), the live one goes for speed
         segments, _ = model.transcribe(samples, beam_size=1 if live else 5, vad_filter=True,
-                                       condition_on_previous_text=False)
+                                       condition_on_previous_text=False, initial_prompt=hint)
         return " ".join(s.text.strip() for s in segments).strip()
 
 
+def wake(text):
+    """'Hey N, play Believer' -> (True, 'play Believer'). Anything not starting with Hey N -> (False, '')."""
+    m = WAKE.match(text or "")
+    if not m:
+        return False, ""
+    rest = text[m.end():].strip()
+    return True, rest[:1].upper() + rest[1:]
+
+
 def warm():
-    """Load all voice models now so the first spoken question isn't slowed by loading."""
+    """Load and run every voice model once at start-up: the first use of the graphics card is slow (~2-7 s)."""
     try:
         check_models()
+        clip = speak("Ready.")
         ear(LIVE_DIR)
-        ear(WHISPER_DIR)
-        speak("Ready.")
+        listen(clip)  # loads and warms the final model (graphics card or processor)
+        listen(clip, live=True)
     except Exception as e:
         print("voice models not loaded:", e)
 

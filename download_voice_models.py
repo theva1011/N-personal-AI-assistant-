@@ -11,7 +11,8 @@ MODELS = Path(__file__).parent / "models"
 KOKORO = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
 
 MODELS.mkdir(exist_ok=True)
-for name, size in (("tiny.en", "~75 MB"), ("base.en", "~145 MB")):  # live words, final words
+# live words (processor), final words on the graphics card, final words while a game has the card
+for name, size in (("tiny.en", "~75 MB"), ("large-v3-turbo", "~1.6 GB"), ("base.en", "~145 MB")):
     print(f"Whisper {name} ({size})...")
     download_model(name, output_dir=str(MODELS / f"whisper-{name}"))
 

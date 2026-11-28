@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import server  # noqa: E402
 
+real_gpu_ready = server.gpu_ready  # some sections below swap in stand-ins
 c = TestClient(server.app)
 auth = {"Authorization": f"Bearer {server.TOKEN}"}
 
@@ -91,12 +92,35 @@ assert server.gpu_plan(used_mib=6900, model_mib=6500, free_mib=1251, loaded=True
 assert server.gpu_plan(used_mib=7900, model_mib=4800, free_mib=251, loaded=True) == "unload"   # a game grows
 assert server.gpu_plan(used_mib=6000, model_mib=0, free_mib=2151, loaded=False) is None        # game running
 assert server.gpu_plan(used_mib=200, model_mib=0, free_mib=7951, loaded=False) == "load"       # game closed
+assert server.gpu_plan(used_mib=1132, model_mib=0, free_mib=7019, loaded=False) == "load"      # big Whisper already in
+assert server.gpu_plan(used_mib=7700, model_mib=6500, free_mib=451, loaded=True) is None       # brain + Whisper: no game
 
 # 7. Dashboard: token required; schedule and diagnostics in the shape the page draws
 assert TestClient(server.app).get("/dashboard").status_code == 401
 dash = c.get("/dashboard", headers=auth).json()
 assert set(dash) == {"date", "plan", "events", "system"}
-assert set(dash["system"]) == {"battery", "gpu", "net_ms", "unread", "email", "state"}
+assert set(dash["system"]) == {"battery", "gpu", "net_ms", "unread", "email", "state", "spotify", "game_mode"}
+
+# 10. No emojis in replies (also hidden from the model in old history, so it stops copying them)
+assert server.no_emoji("Spotify is paused! ⏸️ Enjoy 🎵😊") == "Spotify is paused! Enjoy"
+assert server.no_emoji("**Plan:**\n- 09:00 Maths ✅\n- 10:00 Lab") == "**Plan:**\n- 09:00 Maths\n- 10:00 Lab"
+assert server.no_emoji("Tamil தமிழ் and 9:30–10:00 stay") == "Tamil தமிழ் and 9:30–10:00 stay"
+
+# 9. Game mode: frees the card, questions wait, clear commands still work; off brings N back
+sent_ollama = []
+real_ollama = server.ollama
+server.ollama = lambda path, body=None: (sent_ollama.append((path, body)), {"models": []})[1]
+server.gpu_ready = real_gpu_ready  # section 2 swapped in a stand-in
+assert c.post("/gamemode", json={"on": True}, headers=auth).json() == {"game_mode": True}
+assert sent_ollama[-1] == ("/api/generate", {"model": server.MODEL, "keep_alive": 0}) and not server.voice.gpu_allowed
+assert server.gpu_ready() is False and c.get("/dashboard", headers=auth).json()["system"]["game_mode"] is True
+server.ask_model = must_not_run
+assert c.post("/chat", json={"message": "what should I study first?"}, headers=auth).json()["queued"] is True
+server.quick.spotify.control = lambda action: f"Did {action}."
+assert c.post("/chat", json={"message": "next song"}, headers=auth).json() == {"reply": "Did next.", "queued": False}
+assert c.post("/gamemode", json={"on": False}, headers=auth).json() == {"game_mode": False}
+assert sent_ollama[-1][1]["keep_alive"] == -1 and server.voice.gpu_allowed
+server.ollama = real_ollama
 bat = dash["system"]["battery"]
 assert bat is None or (bat["percent"] is None or 0 <= bat["percent"] <= 100)
 

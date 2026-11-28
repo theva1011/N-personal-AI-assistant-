@@ -6,3 +6,7 @@ faster-whisper==1.2.1
 av==19.0.2
 kokoro-onnx==0.6.1
 numpy==2.5.5
+certifi==2026.10.23
+# NVIDIA libraries so Whisper can run on the graphics card (without them it falls back to the processor)
+nvidia-cublas-cu12==12.9.2.10
+nvidia-cudnn-cu12==9.28.1.4

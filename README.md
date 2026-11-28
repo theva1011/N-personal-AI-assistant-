@@ -19,7 +19,12 @@ online (email, calendar, Telegram) whenever a connection exists.
 - **Google Calendar:** read via its secret iCal link, repeating events included; events N adds are kept on
   the laptop.
 - **Telegram bot:** ask N from anywhere. Email is never shown on Telegram (it is not end-to-end encrypted).
-- **Voice:** tap the core, talk, watch your words appear live, fix any mistake, send; N answers out loud.
+- **Voice, hands-free:** just say "Hey N, what's on my calendar?". N hears it on the laptop (big Whisper on
+  the graphics card, good with accents and slang, ~0.5 s), shows the words for 2 s so you can fix one, then
+  answers out loud. Or tap the core to talk without the wake word.
+- **Laptop control:** "open Word", "open my resume", "pause the music", "next song". N opens apps and your
+  own files, and presses media keys. It never runs programs or scripts.
+- **Spotify (Premium):** "play Believer by Imagine Dragons" starts that exact song in the Spotify app.
 - **Gaming mode:** N's brain uses the graphics card. When a game needs it, N unloads itself and queues
   questions; it reloads when the game closes.
 - **Security:** listens only on the laptop itself and its own hotspot (never the whole Wi-Fi), and every
@@ -39,7 +44,9 @@ online (email, calendar, Telegram) whenever a connection exists.
 
 | File | What it is |
 |---|---|
-| `server.py` | the server: chat, gaming mode, live mirror, background loops. **Run this.** |
+| `N.pyw` | the desktop launcher with **Start the Assistant**. **Open this** (through its shortcut). |
+| `make_shortcuts.py` | one-time: creates N's icon and the Desktop / Start-menu shortcuts |
+| `server.py` | the server: chat, gaming mode, live mirror, background loops |
 | `index.html` | the HUD page |
 | `notes.py` | notes vault and day planner |
 | `mail.py` | Gmail copy (read-only) |
@@ -47,13 +54,16 @@ online (email, calendar, Telegram) whenever a connection exists.
 | `tg.py` | Telegram bot |
 | `voice.py` | speech-to-text (Whisper) and text-to-speech (Kokoro) |
 | `sysinfo.py` | battery and graphics-card readings for the dashboard |
+| `pc.py` | laptop control: find and open your files, open apps, media keys |
+| `quick.py` | clear commands ("play X", "pause", "open Chrome") done directly, without the AI model |
+| `spotify.py` | play exact songs through Spotify's official Web API |
 | `download_voice_models.py` | one-time download of the voice models |
 | `phase1_test.py` | quick check that the AI model works and fits on the graphics card |
 | `test_*.py` | self-checks; they use fake data and need no internet or passwords |
 | `*.example.txt` | what your private settings files look like |
 
 Files you create yourself stay private and are listed in `.gitignore`, so they are never uploaded:
-`email_account.txt`, `calendar_url.txt`, `telegram.txt`. `token.txt` and `jarvis.db` are created
+`email_account.txt`, `calendar_url.txt`, `telegram.txt`, `spotify.txt`. `token.txt` and `jarvis.db` are created
 automatically on first run.
 
 ---
@@ -89,24 +99,40 @@ Ollama runs the AI model on your graphics card.
 python -m pip install -r requirements.txt
 ```
 
-### 3. Download the voice models (~560 MB, one time)
+### 3. Download the voice models (~2.2 GB, one time)
 
 ```powershell
 python download_voice_models.py
 ```
 
-This fills a `models` folder: Whisper `tiny.en` (live words), Whisper `base.en` (final words) and
-Kokoro (N's voice). After this, voice works with no internet.
+This fills a `models` folder: Whisper `large-v3-turbo` (your words, on the graphics card), `tiny.en`
+(live words while you talk), `base.en` (your words while a game has the graphics card) and Kokoro
+(N's voice). After this, voice works with no internet. The NVIDIA libraries from step 2 let Whisper use
+the graphics card; without them it quietly uses the processor (slower, less accurate).
 
-### 4. Start N
+### 4. Make N an app (one time)
 
 ```powershell
-python server.py
+python make_shortcuts.py
 ```
 
-The window prints a **sign-in link** like `http://127.0.0.1:8000/?token=...`. Ctrl+click it.
-The browser stores the token as a cookie, so afterwards plain `http://127.0.0.1:8000/` works.
-Keep that link private: it is the key to N.
+This draws N's icon and puts an **N** shortcut on your Desktop and in the Start menu.
+
+### 5. Start N
+
+Open **N** from the Desktop or Start menu and press **Start the Assistant**. The launcher:
+
+1. makes sure Ollama (the AI engine) is running, and starts it if not;
+2. starts N's server hidden in the background;
+3. opens N in its own app window (Microsoft Edge app mode: no address bar or tabs) and signs it in;
+4. shows when N's brain is loaded on the graphics card (the first time after a restart can take ~45 s).
+
+The launcher's **Server log** box shows what the server prints, such as the Telegram pairing code and
+errors (sign-in links are hidden from it). **Open N** reopens the window. **Stop**, or closing the
+launcher, stops N completely and frees the graphics card. "Restart N" below means: Stop, then Start.
+
+Prefer the terminal? `python server.py` still works: it prints a sign-in link like
+`http://127.0.0.1:8000/?token=...` to Ctrl+click. Keep that link private: it is the key to N.
 
 Your notes vault is created at `Documents\N Vault` in your user folder. Open it in Obsidian with
 "Open folder as vault" if you like. Edit `Planner rules.md` there (wake, sleep, fixed times) and
@@ -132,7 +158,7 @@ and can be cancelled at any time. You never give N your real Google password.
    notepad email_account.txt
    ```
    Two lines: your Gmail address, then the app password (spaces are fine). See `email_account.example.txt`.
-4. Restart `python server.py`. It syncs immediately, then every 5 minutes. The first sync copies the
+4. Restart N. It syncs immediately, then every 5 minutes. The first sync copies the
    last 14 days. Syncing never marks your email as read.
 
 If the page says "This setting is not available for your account": 2-Step Verification is not on yet,
@@ -156,7 +182,7 @@ N reads your calendar through Google's **secret iCal address**, a private read-o
    notepad calendar_url.txt
    ```
    See `calendar_url.example.txt`.
-7. Restart the server or press **Sync now** on the page.
+7. Restart N, or press **Sync now** on the page.
 
 Notes:
 - Anyone with the secret link can read your calendar. If it leaks, the same settings section has a
@@ -180,13 +206,61 @@ no public address or port opening is needed. Telegram keeps messages for 24 hour
    notepad telegram.txt
    ```
    Tip: Telegram Desktop or web.telegram.org shows the same BotFather chat, so you can copy it on the laptop.
-4. **Restart the server.** It prints:
+4. **Restart N.** The launcher's Server log shows:
    `Telegram: send this to your bot to pair it (once):  /pair 1a2b3c4d`
 5. In Telegram, open your bot, tap **Start**, and send that `/pair ...` line. It answers **Paired.**
 6. Ask something, e.g. "What's on my calendar tomorrow?"
 
 Only the paired chat gets answers; anyone else who finds the bot gets silence. Email tools are switched
 off on Telegram because Telegram chats are not end-to-end encrypted: read email on the laptop or tablet.
+Laptop control and Spotify are off on Telegram too, so a lost phone can't open things on your laptop.
+
+## Laptop control
+
+Works out of the box, no setup. Just ask:
+
+- **Apps:** "open Spotify", "open Word", "open Google Chrome". N opens any app from your Start menu; if a
+  name matches several apps, it asks which.
+- **Files and folders:** "open my resume", "open the College folder", "play the song Believer from my
+  music". N searches by name in Desktop, Documents, Downloads, Music, Pictures and Videos (and their
+  OneDrive versions), then opens the file with its normal app, like a double-click.
+- **Media keys:** "pause", "next song", "previous", "volume up/down", "mute". These work with any
+  player: Spotify, YouTube in a browser, VLC...
+
+Clear commands ("play Believer by Imagine Dragons", "pause", "next song", "open Chrome") skip the AI model
+and run straight away (~1.5 s), so the model can't talk itself out of doing them. Everything else
+("open my resume", questions) goes to the model as usual.
+
+Limits, on purpose: N never opens anything outside those folders, and never opens programs or scripts
+(`.exe`, `.bat`, `.ps1`, `.py`, shortcuts...), so a confused request or a sneaky email can't make it run code.
+
+## Spotify (Premium)
+
+N plays exact songs through Spotify's official Web API. Spotify only allows remote play for **Premium**
+accounts. Setup is one time, about 5 minutes, and free:
+
+1. Go to `developer.spotify.com/dashboard` and log in with your Spotify account. Accept the developer
+   terms if asked.
+2. Click **Create app** and fill in:
+   - **App name:** `N` (anything). **App description:** `My personal assistant`.
+   - **Redirect URI:** exactly `http://127.0.0.1:8000/spotify/callback`, then click **Add**.
+     (Spotify requires `127.0.0.1` here; `localhost` is not accepted.)
+   - **Which API/SDKs are you planning to use?** tick **Web API**.
+   - Tick the terms box, then **Save**.
+3. Open the new app's **Settings** and copy the **Client ID** (a 32-character code). You do **not** need
+   the Client secret: N uses the secure PKCE sign-in, which needs no secret.
+4. Save the Client ID in `spotify.txt` (one line), see `spotify.example.txt`:
+   ```powershell
+   notepad spotify.txt
+   ```
+5. Restart N. On the dashboard, next to **Music**, press **Connect**, log in to Spotify if asked, and press
+   **Agree**. You come back to N and it shows **Spotify connected**. This is needed only once.
+6. Ask: "play Believer by Imagine Dragons", "play the album Evolve", "play a lofi beats playlist".
+
+If the Spotify app is closed, N opens it first and then plays (allow a few seconds). N plays on this
+laptop's Spotify app, even if your phone was the last device playing.
+
+To disconnect, remove N under **Apps** on your Spotify account page (`spotify.com/account`).
 
 ---
 
@@ -202,8 +276,9 @@ The tablet connects to the laptop's own Wi-Fi hotspot, so it never touches the s
    New-NetFirewallRule -DisplayName "N assistant (hotspot only)" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8000 -LocalAddress 192.168.137.1 -RemoteAddress 192.168.137.0/24 -Program "C:\Users\<you>\AppData\Local\Programs\Python\Python312\python.exe" -Profile Any
    ```
    This lets in only devices on your hotspot, only on port 8000, only to Python.
-3. Restart the server. It now prints a second link, `http://192.168.137.1:8000/?token=...`, for the tablet.
-4. Connect the tablet to the hotspot, open that link in Chrome, and tap **⛶ Full** for fullscreen.
+3. Restart N. The server now also listens on the hotspot.
+4. Connect the tablet to the hotspot and, in Chrome, open `http://192.168.137.1:8000/?token=` followed by
+   the contents of `token.txt` (one time; Chrome then remembers). Tap **⛶ Full** for fullscreen.
 5. To keep the screen on: Settings → About tablet → tap **Build number** 7 times, then
    Developer options → **Stay awake** (on while charging).
 
@@ -217,19 +292,29 @@ Also mark public Wi-Fi networks as **Public** in Windows so they get the stricte
 ## Using it
 
 - **Quick actions:** Click to text (opens chat), Summarize emails, List today's schedule.
-- **Voice:** tap the core and talk. Words appear live under it. Tap again to stop, fix any word, press
-  **Send**. N answers out loud and the core pulses with its voice.
+- **Hands-free ("👂 Hey N: on", top right):** say **"Hey N"** then your request in one go: "Hey N, play
+  Believer". Or say just "Hey N", wait for "Yes?", then your request. Your words show under the core for
+  2 seconds: tap them to fix a wrong word (that stops the auto-send), then press **Send**. N ignores
+  everything that doesn't start with "Hey N" (roommates, videos), and doesn't listen while it is talking.
+  All of this happens on the laptop; nothing is sent online. Turn it off with the same button.
+  The first time, the window asks for microphone permission: allow it.
+- **Tap to talk:** tap the core and talk. Words appear live in the box under it. You can type in that box any
+  time, even while still talking: once you edit, N keeps your words instead of replacing them. Tap the
+  core to stop, fix anything, press **Send** (or Enter). N answers out loud and the core pulses with its voice.
 - **Ask things like:** "Plan my day tomorrow", "Add revise maths 2 hours to my tasks", "Add gym tomorrow
-  6pm to 7pm", "Any unread email?", "Save this idea in my notes: ...".
-- **Gaming:** just play. N unloads itself when a game takes the graphics card, queues your messages
-  ("card busy"), and answers once the card is free again.
+  6pm to 7pm", "Any unread email?", "Save this idea in my notes: ...", "Open my resume",
+  "Play Believer by Imagine Dragons", "Next song".
+- **Gaming:** before a game, tap **🎮 Game mode** (top right). N's brain and big Whisper leave the graphics
+  card at once (~7 GB freed) and stay off until you tap it again (N is back in ~10 s). Music and app
+  commands ("Hey N, next song") still work during the game; questions wait until Game mode is off.
+  If you forget, N also notices a game taking the card and steps aside by itself.
 
 ## Self-checks
 
 These use fake data, so they need no internet, passwords or accounts (`test_voice.py` needs the voice models):
 
 ```powershell
-python test_server.py; python test_notes.py; python test_mail.py; python test_cal.py; python test_tg.py; python test_voice.py
+python test_server.py; python test_notes.py; python test_mail.py; python test_cal.py; python test_tg.py; python test_pc.py; python test_quick.py; python test_voice.py
 ```
 
 Each prints `all checks passed`.
