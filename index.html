@@ -3,16 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0b0605">
+<meta name="theme-color" content="#040b1a">
 <title>N</title>
 <style>
   /* Fully offline: system fonts only. Bahnschrift (Windows) and Roboto Condensed (Android) give the HUD's narrow letters. */
   :root {
     color-scheme: dark;
-    --bg: #0b0605; --bg-2: #160a08; --panel: rgba(38, 13, 10, .62); --panel-solid: #1c0c0a;
-    --line: rgba(255, 98, 74, .32); --line-strong: rgba(255, 110, 84, .75);
-    --red: #ff5a43; --amber: #ffad5c; --text: #ffe3d9; --muted: #d59a8b; --dim: #8f5f54;
-    --glow: 0 0 10px rgba(255, 90, 67, .55);
+    /* navy-blue room, ice-blue interface, red kept for the robot, warnings and what's happening now */
+    --bg: #040b1a; --bg-2: #071328; --panel: rgba(9, 22, 48, .62); --panel-solid: #0a1730;
+    --line: rgba(100, 160, 255, .28); --line-strong: rgba(120, 180, 255, .72);
+    --red: #ff4433; --amber: #8fd3ff; --text: #eaf3ff; --muted: #9db4d8; --dim: #5f7799;
+    --glow: 0 0 10px rgba(100, 160, 255, .5);
     --font: Bahnschrift, "Roboto Condensed", "sans-serif-condensed", "Segoe UI", system-ui, sans-serif;
     --mono: "Cascadia Mono", Consolas, "Roboto Mono", ui-monospace, monospace;
     --level: 0;  /* voice loudness 0..1, set every frame while N speaks or listens */
@@ -22,14 +23,14 @@
   body {
     margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 var(--font); letter-spacing: .02em;
     background:
-      radial-gradient(ellipse 60% 55% at 50% 48%, rgba(255, 70, 45, .16), transparent 70%),
-      radial-gradient(ellipse 90% 70% at 50% 120%, rgba(255, 140, 70, .10), transparent 60%),
-      linear-gradient(rgba(255, 90, 67, .045) 1px, transparent 1px) 0 0 / 100% 32px,
-      linear-gradient(90deg, rgba(255, 90, 67, .045) 1px, transparent 1px) 0 0 / 32px 100%,
+      radial-gradient(ellipse 30% 38% at 50% 42%, rgba(255, 55, 40, .16), transparent 70%),
+      radial-gradient(ellipse 85% 75% at 50% 40%, rgba(35, 85, 190, .38), transparent 75%),
+      linear-gradient(rgba(110, 170, 255, .05) 1px, transparent 1px) 0 0 / 100% 32px,
+      linear-gradient(90deg, rgba(110, 170, 255, .05) 1px, transparent 1px) 0 0 / 32px 100%,
       var(--bg);
     overflow-x: hidden;
   }
-  h2 { margin: 0 0 12px; font-size: 15px; font-weight: 600; text-transform: uppercase; letter-spacing: .14em; color: var(--red); text-shadow: var(--glow); }
+  h2 { margin: 0 0 12px; font-size: 15px; font-weight: 600; text-transform: uppercase; letter-spacing: .14em; color: var(--amber); text-shadow: var(--glow); }
   button { font: inherit; color: inherit; }
   :focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
 
@@ -37,12 +38,13 @@
   .hud {
     height: 100dvh; padding: 16px; display: grid; gap: 16px;  /* one fixed screen, like the tablet on the desk */
     grid-template-columns: minmax(260px, 1fr) minmax(320px, 1.6fr) minmax(260px, 1fr);
-    grid-template-rows: auto 1fr auto;
-    grid-template-areas: "diag clock status" "sched core actions" "sched feed actions";
+    /* the face owns the whole middle column, like the reference; the clock moves to the top right */
+    grid-template-rows: auto auto 1fr auto;
+    grid-template-areas: "diag core clock" "diag core status" "sched core actions" "sched feed actions";
   }
   .panel {
     position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 16px;
-    backdrop-filter: blur(6px); box-shadow: inset 0 0 30px rgba(255, 70, 45, .06);
+    backdrop-filter: blur(6px); box-shadow: inset 0 0 30px rgba(70, 130, 255, .06);
   }
   /* corner brackets, the HUD's frame mark */
   .panel::before, .panel::after {
@@ -54,15 +56,16 @@
   /* ---------- system diagnostics ---------- */
   .diag { grid-area: diag; }
   .row { display: grid; grid-template-columns: 74px 1fr auto; align-items: center; gap: 10px; min-height: 32px; }
-  .row + .row { border-top: 1px dashed rgba(255, 98, 74, .18); }
+  .row[hidden] { display: none; }
+  .row + .row { border-top: 1px dashed rgba(100, 160, 255, .18); }
   .label { font-size: 12px; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); }
   .value { font-family: var(--mono); font-size: 14px; text-align: right; white-space: nowrap; }
   .cells { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; height: 14px; }
-  .cells i { background: rgba(255, 90, 67, .14); border-radius: 1px; }
-  .cells i.on { background: var(--red); box-shadow: var(--glow); }
+  .cells i { background: rgba(100, 160, 255, .14); border-radius: 1px; }
+  .cells i.on { background: #4f9dff; box-shadow: var(--glow); }
   .cells.low i.on { background: #ff2d2d; }
-  .bar { height: 6px; background: rgba(255, 90, 67, .14); border-radius: 3px; overflow: hidden; }
-  .bar b { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--red), var(--amber)); transition: width .6s; }
+  .bar { height: 6px; background: rgba(100, 160, 255, .14); border-radius: 3px; overflow: hidden; }
+  .bar b { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #3d8bff, var(--amber)); transition: width .6s; }
   .sub { font-size: 13px; color: var(--muted); }
   .bad { color: #ff7b6b; }
   .chip {
@@ -70,13 +73,13 @@
     font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--amber); cursor: pointer;
     transition: background .15s, transform .15s, box-shadow .15s;
   }
-  .chip:hover { background: rgba(255, 90, 67, .12); box-shadow: var(--glow); transform: translateY(-1px); }
+  .chip:hover { background: rgba(100, 160, 255, .12); box-shadow: var(--glow); transform: translateY(-1px); }
   .chip:active { transform: translateY(0) scale(.97); }
   .chip:disabled { opacity: .5; cursor: default; transform: none; }
 
   /* ---------- clock + heading ruler ---------- */
   .clock { grid-area: clock; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
-  .time { font: 600 clamp(40px, 5vw, 64px)/1 var(--mono); color: var(--text); text-shadow: 0 0 18px rgba(255, 90, 67, .6); letter-spacing: .04em; }
+  .time { font: 600 clamp(32px, 3.4vw, 52px)/1 var(--mono); color: var(--text); text-shadow: 0 0 18px rgba(100, 160, 255, .65); letter-spacing: .04em; }
   .date { font-size: 14px; letter-spacing: .3em; text-transform: uppercase; color: var(--muted); }
   .ruler {
     width: min(100%, 460px); height: 18px; margin-top: 6px; position: relative;
@@ -91,7 +94,7 @@
   .status { grid-area: status; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 10px; }
   .status .pair { text-align: right; }
   .status strong { display: block; font-size: 22px; letter-spacing: .14em; text-transform: uppercase; color: var(--red); text-shadow: var(--glow); }
-  .status-tools { display: flex; gap: 8px; }
+  .status-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 
   /* ---------- daily schedule ---------- */
   .sched { grid-area: sched; display: flex; flex-direction: column; min-height: 0; }
@@ -100,34 +103,60 @@
   .sched li::before { content: ""; position: absolute; left: -19px; top: 16px; width: 9px; height: 9px; border: 1px solid var(--line-strong); background: var(--bg); transform: rotate(45deg); }
   .sched li time { font: 14px/1.9 var(--mono); color: var(--muted); }
   .sched li.past { opacity: .45; }
-  .sched li.now { background: linear-gradient(90deg, rgba(255, 90, 67, .2), transparent); }
+  .sched li.now { background: linear-gradient(90deg, rgba(255, 68, 51, .22), transparent); }
   .sched li.now::before { background: var(--red); box-shadow: var(--glow); }
   .sched li.now time { color: var(--amber); }
   .sched .empty { color: var(--muted); font-size: 15px; grid-template-columns: 1fr; }
   .sched .empty::before { display: none; }
 
   /* ---------- the reactor ---------- */
-  .core { grid-area: core; position: relative; display: grid; place-items: center; min-height: 0; }
+  .core { grid-area: core; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 0; }
   .reactor {
-    position: relative; width: min(100%, 470px, calc(100dvh - 370px)); aspect-ratio: 1; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer;
-    transform: translate(calc(var(--jx, 0) * 1px), calc(var(--jy, 0) * 1px)) scale(calc(1 + var(--level) * .09));
-    filter: drop-shadow(0 0 calc(14px + var(--level) * 40px) rgba(255, 80, 55, calc(.45 + var(--level) * .5)));
+    position: relative; width: min(100%, 640px, calc((100dvh - 150px) * .9375)); flex: none; aspect-ratio: 600 / 640; padding: 0; border: 0; border-radius: 40%; background: none; cursor: pointer;
+    transform: translate(calc(var(--jx, 0) * 1px), calc(var(--jy, 0) * 1px)) scale(calc(1 + var(--level) * .05));
+    will-change: transform;  /* the glow lives inside the drawing, so the shake costs no repaint of a page-wide shadow */
   }
   .reactor[data-mic="off"] { cursor: default; }
   .reactor svg { width: 100%; height: 100%; overflow: visible; }
-  .spin { transform-origin: 250px 250px; animation: spin var(--t, 40s) linear infinite; }
-  .spin.rev { animation-direction: reverse; }
-  body.thinking .spin { animation-duration: calc(var(--t, 40s) / 6); }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  .core-glow { opacity: calc(.55 + var(--level) * .45); }
+  /* HD picture mode: the photo is the face; only the drawing's red glow and sparks stay, lighting it up as N talks */
+  .photo-img {
+    display: none; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+    mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 72%, transparent 100%);  /* soft edges on any background */
+    filter: brightness(calc(1 + var(--level) * .35)) saturate(calc(1 + var(--level) * .3));
+  }
+  .reactor.photo .photo-img { display: block; }
+  .reactor.photo { mix-blend-mode: lighten; }  /* a black-background picture melts into the blue room */
+  .reactor.photo svg { position: relative; mix-blend-mode: screen; }
+  .reactor.photo svg > :not(defs):not(circle.aura):not(#sparks) { display: none; }
+  /* the face reacts to sound: halo, mouth and aura follow --level (N's voice, or yours while you talk) */
+  .reactor .eye-halo, .reactor .mouth { transform-box: fill-box; transform-origin: center; }
+  .reactor .eye-halo { opacity: calc(.45 + var(--level) * .55); transform: scale(calc(1 + var(--level) * .7)); }
+  .reactor .mouth { transform: scaleY(calc(.35 + var(--level) * 1.4)); }
+  .reactor .aura { opacity: calc(.6 + var(--level) * .8); }
+  .reactor .grooves { opacity: calc(.6 + var(--level) * .4); }
+  .reactor .mouth-glow { opacity: calc(.25 + var(--level) * .75); }
+  .reactor .spark { fill: #ff6a4a; animation: twinkle 3s ease-in-out infinite; }
+  @keyframes twinkle { 50% { opacity: .1; } }
+  .reactor .eye { animation: breathe 3.2s ease-in-out infinite; }
+  body.thinking .reactor .eye, body.thinking .reactor .spine { animation: flicker .35s steps(2) infinite; }
+  @keyframes breathe { 50% { opacity: .7; } }
+  @keyframes flicker { 50% { opacity: .45; } }
+  .caption {
+    /* subtitles laid over the chin, as in the reference */
+    position: absolute; left: 50%; bottom: 13%; transform: translateX(-50%); width: min(92%, 560px);
+    text-align: center; pointer-events: none; font-size: 15px; font-weight: 500; line-height: 1.45; color: #fff;
+    text-shadow: 0 0 6px #000, 0 0 14px #000, 0 1px 2px #000;
+  }
+  .caption span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }  /* two whole lines */
+  .caption b { display: block; font-size: 11px; letter-spacing: .3em; color: var(--red); font-weight: 600; }
   .tag { position: absolute; font-size: 13px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
   .tag strong { display: block; font-size: 15px; color: var(--text); }
-  .tag.l { left: 0; top: 18%; } .tag.r { right: 0; top: 18%; text-align: right; }
+  .tag.l { left: 0; top: 2%; } .tag.r { right: 0; top: 2%; text-align: right; }
   .tag.l::after, .tag.r::after { content: ""; position: absolute; top: 50%; width: 46px; height: 1px; background: var(--line-strong); }
   .tag.l::after { left: calc(100% + 8px); } .tag.r::after { right: calc(100% + 8px); }
   .vbox {
     position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); width: min(100%, 560px); z-index: 2;
-    display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; background: rgba(22, 9, 7, .92);
+    display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; background: rgba(6, 16, 36, .92);
   }
   .vbox[hidden] { display: none; }
   .vbox textarea {
@@ -140,33 +169,35 @@
   .vtools .chip { min-height: 44px; padding: 0 16px; }
   a.chip { display: inline-flex; align-items: center; text-decoration: none; }
   a.chip[hidden] { display: none; }
-  .hint { position: absolute; bottom: 4px; font-size: 13px; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+  .hint { margin-top: 4px; font-size: 13px; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
 
   /* ---------- quick actions ---------- */
   .actions { grid-area: actions; display: flex; flex-direction: column; }
   .actions .sub { margin: -6px 0 18px; letter-spacing: .12em; text-transform: uppercase; font-size: 12px; }
   .action {
     display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 72px; margin-bottom: 16px;
-    padding: 0 18px; border: 1px solid var(--line-strong); border-radius: 4px; background: rgba(255, 70, 45, .08); cursor: pointer;
+    padding: 0 18px; border: 1px solid var(--line-strong); border-radius: 4px; background: rgba(70, 130, 255, .08); cursor: pointer;
     font-size: clamp(15px, 1.25vw, 19px); letter-spacing: .06em; text-transform: uppercase; text-align: left; color: var(--text);
     white-space: nowrap;
-    box-shadow: inset 0 0 18px rgba(255, 70, 45, .12); transition: transform .15s, background .15s, box-shadow .15s;
+    box-shadow: inset 0 0 18px rgba(70, 130, 255, .12); transition: transform .15s, background .15s, box-shadow .15s;
   }
-  .action:hover { transform: translateY(-2px); background: rgba(255, 70, 45, .18); box-shadow: inset 0 0 22px rgba(255, 70, 45, .25), var(--glow); }
+  .action:hover { transform: translateY(-2px); background: rgba(70, 130, 255, .18); box-shadow: inset 0 0 22px rgba(70, 130, 255, .25), var(--glow); }
   .action:active { transform: translateY(0) scale(.985); }
   .action:disabled { opacity: .5; cursor: progress; transform: none; }
   .action svg { flex: none; width: 30px; height: 30px; stroke: var(--amber); fill: none; stroke-width: 1.6; }
 
   /* ---------- voice feed ---------- */
-  .feed { grid-area: feed; padding: 10px 16px 12px; }
-  .feed h2 { margin-bottom: 4px; text-align: center; }
-  .feed canvas { display: block; width: 100%; height: 56px; }
+  /* the voice feed is a bare glowing line under the face, no box */
+  .feed.panel { grid-area: feed; padding: 0; background: none; border: 0; box-shadow: none; backdrop-filter: none; }
+  .feed.panel::before, .feed.panel::after { display: none; }
+  .feed h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }  /* for screen readers */
+  .feed canvas { display: block; width: 100%; height: 64px; }
 
   /* ---------- chat drawer (opens from "Click to text" and the quick actions) ---------- */
   .chat {
     position: fixed; inset: 16px 16px 16px auto; width: min(clamp(360px, 30vw, 520px), calc(100vw - 32px));  /* over the actions, not the reactor */ height: auto; max-height: none; margin: 0;
-    padding: 0; display: none; flex-direction: column; color: var(--text); background: rgba(22, 9, 7, .94); z-index: 10;
-    border: 1px solid var(--line-strong); box-shadow: 0 0 40px rgba(255, 70, 45, .25);
+    padding: 0; display: none; flex-direction: column; color: var(--text); background: rgba(6, 16, 36, .94); z-index: 10;
+    border: 1px solid var(--line-strong); box-shadow: 0 0 40px rgba(70, 130, 255, .25);
   }
   .chat[open] { display: flex; }
   .chat header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
@@ -176,8 +207,12 @@
   .msg p { margin: 0 0 6px; } .msg p:last-child { margin: 0; }
   .msg ul { margin: 4px 0; padding-left: 20px; }
   .msg strong { color: var(--amber); font-weight: 600; }
+  .brain-tag { align-self: flex-start; margin-top: -6px; font: 11px/1.4 var(--mono); letter-spacing: .08em; color: var(--dim); }
+  .brain-tag.cloud, .brain-cloud { color: #7cc7ff; }   /* cloud: cool blue against the red HUD */
+  .brain-tag.local, .brain-local { color: #ffb15a; }
+  .brain-tag.direct, .brain-direct { color: var(--muted); }
   .msg code { font-family: var(--mono); font-size: 14px; }
-  .user { align-self: flex-end; background: rgba(255, 90, 67, .2); border: 1px solid var(--line-strong); }
+  .user { align-self: flex-end; background: rgba(100, 160, 255, .2); border: 1px solid var(--line-strong); }
   .assistant { align-self: flex-start; background: rgba(255, 255, 255, .03); border: 1px solid var(--line); }
   .waiting { opacity: .6; }
   .note { align-self: center; color: var(--muted); font-size: 14px; text-align: center; }
@@ -203,7 +238,7 @@
     .chat { inset: 0; width: 100vw; border-radius: 0; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .spin { animation: none; }
+    .reactor .eye, .reactor .spine, .reactor .spark { animation: none !important; }
     .reactor { transform: none; }
   }
 </style>
@@ -229,6 +264,17 @@
       <button class="chip" id="sync" type="button">Sync now</button>
     </div>
     <div class="row">
+      <span class="label">Brain</span>
+      <span class="sub" id="brain">--</span>
+      <span class="value" id="brain-where">--</span>
+    </div>
+    <!-- what's left of Groq's free limit today; the local brain has no limit -->
+    <div class="row" id="cloud-row">
+      <span class="label">Cloud</span>
+      <div class="bar"><b id="cloud-bar"></b></div>
+      <span class="value" id="cloud-left">--</span>
+    </div>
+    <div class="row">
       <span class="label">Music</span>
       <span class="sub" id="music">--</span>
       <a class="chip" id="sp-connect" href="/spotify/login" hidden>Connect</a>
@@ -249,6 +295,7 @@
   <div class="status">
     <div class="pair"><span class="label">Assistant</span><strong id="link">Connecting</strong></div>
     <div class="status-tools">
+      <button class="chip" id="brainbtn" type="button" title="Switch between the cloud brain (Groq) and the local brain">🧠 Brain: --</button>
       <button class="chip" id="game" type="button" aria-pressed="false" title="Frees the graphics card for a game">🎮 Game mode: off</button>
       <button class="chip" id="handsfree" type="button" aria-pressed="false">👂 Hey N: off</button>
       <button class="chip" id="full" type="button" aria-label="Fullscreen">⛶ Full</button>
@@ -263,38 +310,118 @@
 
   <main class="core">
     <div class="tag l">A.I. system<strong id="ai-state">Active</strong></div>
-    <div class="tag r">Assistant<strong id="ai-link">Online</strong></div>
+    <div class="tag r">Brain<strong id="ai-link">--</strong></div>
     <button class="reactor" id="reactor" type="button" aria-label="Tap to speak to N">
-      <svg viewBox="0 0 500 500" aria-hidden="true">
+      <!-- N's face: an original chrome mask. The left half is drawn once; <use> mirrors it for the right. -->
+      <!-- your own HD picture, if robot.png/.webp/.jpg sits next to server.py; the drawing below stays as glow and fallback -->
+      <img class="photo-img" id="robotImg" alt="" decoding="async">
+      <svg viewBox="0 0 600 640" aria-hidden="true" id="robot">
         <defs>
-          <radialGradient id="g-core">
-            <stop offset="0" stop-color="#fff2e0"/><stop offset=".25" stop-color="#ffb066"/>
-            <stop offset=".55" stop-color="#ff4a33" stop-opacity=".7"/><stop offset="1" stop-color="#ff4a33" stop-opacity="0"/>
+          <linearGradient id="chrome" gradientUnits="userSpaceOnUse" x1="0" y1="30" x2="0" y2="630">
+            <stop offset="0" stop-color="#f4f7fb"/><stop offset=".12" stop-color="#8a95a8"/><stop offset=".22" stop-color="#2a3140"/>
+            <stop offset=".34" stop-color="#dfe6ee"/><stop offset=".46" stop-color="#4a5366"/><stop offset=".56" stop-color="#1b2029"/>
+            <stop offset=".64" stop-color="#c8d1dd"/><stop offset=".78" stop-color="#5a6478"/><stop offset=".9" stop-color="#262c38"/>
+            <stop offset="1" stop-color="#0c0f15"/>
+          </linearGradient>
+          <linearGradient id="chromeX" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#1c222e"/><stop offset=".3" stop-color="#8a95a8"/><stop offset=".5" stop-color="#ffffff"/>
+            <stop offset=".62" stop-color="#a9b3c3"/><stop offset=".8" stop-color="#3d4658"/><stop offset="1" stop-color="#151a24"/>
+          </linearGradient>
+          <linearGradient id="chromeD" gradientUnits="userSpaceOnUse" x1="150" y1="40" x2="320" y2="360">
+            <stop offset="0" stop-color="#e8eef5"/><stop offset=".3" stop-color="#5b6579"/><stop offset=".5" stop-color="#f6f9fc"/>
+            <stop offset=".7" stop-color="#3a4252"/><stop offset="1" stop-color="#9aa5b6"/>
+          </linearGradient>
+          <linearGradient id="chromeLow" gradientUnits="userSpaceOnUse" x1="0" y1="386" x2="0" y2="572">
+            <stop offset="0" stop-color="#8d98ab"/><stop offset=".25" stop-color="#2a3140"/><stop offset=".5" stop-color="#5d677b"/>
+            <stop offset=".75" stop-color="#1a1f29"/><stop offset="1" stop-color="#3a4252"/>
+          </linearGradient>
+          <radialGradient id="redWash" gradientUnits="userSpaceOnUse" cx="300" cy="400" r="230">
+            <stop offset="0" stop-color="#ff2a14" stop-opacity=".55"/><stop offset=".6" stop-color="#ff2a14" stop-opacity=".18"/>
+            <stop offset="1" stop-color="#ff2a14" stop-opacity="0"/>
           </radialGradient>
+          <radialGradient id="headBase" cx=".5" cy=".55" r=".6">
+            <stop offset="0" stop-color="#6a1008"/><stop offset=".5" stop-color="#2a0604"/><stop offset="1" stop-color="#07070b"/>
+          </radialGradient>
+          <linearGradient id="plateDark" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#1a1f2c"/><stop offset="1" stop-color="#040508"/>
+          </linearGradient>
+          <radialGradient id="eyeHot">
+            <stop offset="0" stop-color="#ffffff"/><stop offset=".3" stop-color="#fff0c4"/>
+            <stop offset=".6" stop-color="#ff7a3a"/><stop offset="1" stop-color="#ff2a14"/>
+          </radialGradient>
+          <radialGradient id="eyeGlow">
+            <stop offset="0" stop-color="#ffb27a" stop-opacity=".95"/><stop offset=".35" stop-color="#ff3a1e" stop-opacity=".7"/>
+            <stop offset="1" stop-color="#ff2a14" stop-opacity="0"/>
+          </radialGradient>
+          <radialGradient id="aura">
+            <stop offset="0" stop-color="#ff3320" stop-opacity=".45"/><stop offset=".45" stop-color="#ff2a14" stop-opacity=".14"/>
+            <stop offset="1" stop-color="#ff2a14" stop-opacity="0"/>
+          </radialGradient>
+          <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+          <filter id="glowBig" x="-300%" y="-50%" width="700%" height="200%">
+            <feGaussianBlur stdDeviation="7" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
         </defs>
-        <circle cx="250" cy="250" r="240" fill="none" stroke="rgba(255,98,74,.18)" stroke-width="1"/>
-        <g class="spin" style="--t:90s">
-          <circle cx="250" cy="250" r="228" fill="none" stroke="#ff5a43" stroke-opacity=".7" stroke-width="10" stroke-dasharray="1.2 6.8"/>
+        <circle class="aura" cx="300" cy="330" r="310" fill="url(#aura)"/>
+        <g fill="none" stroke="#ff4433">
+          <circle cx="300" cy="330" r="298" stroke-opacity=".16"/>
+          <circle cx="300" cy="330" r="282" stroke-opacity=".28" stroke-dasharray="2 10"/>
         </g>
-        <g class="spin rev" style="--t:60s">
-          <circle cx="250" cy="250" r="205" fill="none" stroke="#ff5a43" stroke-width="3" stroke-dasharray="120 40 30 40 200 60" stroke-linecap="round"/>
+        <g id="sparks"></g>
+        <rect class="spine" x="297" y="-40" width="6" height="90" fill="#ff3b28" filter="url(#glowBig)"/>
+        <g id="half">
+          <!-- outer blade -->
+          <path d="M178 40 C100 120 58 240 70 352 C80 452 116 540 168 614 C140 520 112 432 108 344 C104 232 128 134 190 66 Z"
+                fill="url(#chromeX)" stroke="#06080d" stroke-width="1.5"/>
+          <path class="grooves" d="M190 66 C128 134 104 232 108 344 C112 432 140 520 168 614" fill="none" stroke="#ff3b28" stroke-width="2.5" filter="url(#glow)"/>
+          <!-- inner blade -->
+          <path d="M206 92 C152 162 128 252 132 342 C136 432 162 510 200 572 C180 500 162 420 160 340 C158 254 176 172 218 112 Z"
+                fill="url(#chrome)" stroke="#06080d" stroke-width="1.2"/>
+          <!-- dark skull with a red heat inside; the chrome fins sit on it and the gaps glow -->
+          <path d="M300 30 C240 34 196 80 176 150 C160 210 156 280 162 350 C168 420 184 480 214 540 C236 580 266 610 300 626 Z" fill="url(#headBase)"/>
+          <path d="M294 40 L294 300 L282 316 C274 250 270 170 276 56 Z" fill="url(#chromeD)"/>
+          <path d="M270 54 C258 140 258 230 270 318 L252 332 C240 250 242 140 258 62 Z" fill="url(#chrome)"/>
+          <path d="M252 66 C232 150 226 240 242 330 L216 342 C204 262 214 160 240 74 Z" fill="url(#chromeD)"/>
+          <path d="M234 82 C204 170 194 270 200 352 L182 372 C170 290 182 190 222 94 Z" fill="url(#chrome)"/>
+          <g class="grooves" fill="none" stroke="#ff3b28" stroke-width="1.6" filter="url(#glow)">
+            <path d="M276 56 C270 170 274 250 282 316"/><path d="M258 62 C242 140 240 250 252 332"/>
+            <path d="M240 74 C214 160 204 262 216 342"/><path d="M222 94 C182 190 170 290 182 372"/>
+          </g>
+          <!-- brow and eye -->
+          <path d="M298 318 L238 302 L182 346 L180 366 L236 322 L298 334 Z" fill="url(#chromeX)" stroke="#06080d"/>
+          <path d="M296 336 L236 324 L182 368 L190 396 L248 378 L296 386 Z" fill="#05060a" stroke="#3a4252"/>
+          <ellipse class="eye-halo" cx="246" cy="362" rx="70" ry="34" fill="url(#eyeGlow)"/>
+          <path class="eye" d="M288 354 L242 342 L202 370 L226 382 L282 370 Z" fill="url(#eyeHot)" filter="url(#glow)"/>
+          <!-- cheek, side vents, jaw -->
+          <path d="M296 394 L250 386 L198 400 L194 446 L216 522 L252 572 L278 544 L286 470 Z" fill="url(#chromeLow)" stroke="#06080d" stroke-width="1.5"/>
+          <path class="grooves" d="M206 410 L212 474 L236 532" fill="none" stroke="#ff3b28" stroke-width="2" filter="url(#glow)"/>
+          <g class="grooves" stroke="#ff3b28" stroke-width="4" stroke-linecap="round" filter="url(#glow)">
+            <path d="M178 408 L184 452"/><path d="M186 462 L196 506"/><path d="M198 516 L212 548"/>
+          </g>
+          <path d="M300 472 L288 476 L282 548 L258 582 L300 628 Z" fill="url(#plateDark)" stroke="#3a4252"/>
+          <path d="M258 582 L300 628 L300 606 L272 578 Z" fill="url(#chromeX)"/>
+          <g class="mouth" stroke="#ff3b28" stroke-width="3" stroke-linecap="round" filter="url(#glow)">
+            <line x1="286" y1="490" x2="286" y2="560"/><line x1="294" y1="486" x2="294" y2="574"/>
+          </g>
         </g>
-        <g class="spin" style="--t:34s">
-          <circle cx="250" cy="250" r="180" fill="none" stroke="#ffad5c" stroke-opacity=".85" stroke-width="14" stroke-dasharray="60 24"/>
+        <use href="#half" transform="translate(600 0) scale(-1 1)"/>
+        <!-- red light from inside the head spilling over the chrome -->
+        <path class="aura" d="M300 30 C240 34 196 80 176 150 C160 210 156 280 162 350 C168 420 184 480 214 540 C236 580 266 610 300 626 C334 610 364 580 386 540 C416 480 432 420 438 350 C444 280 440 210 424 150 C404 80 360 34 300 30 Z" fill="url(#redWash)" style="mix-blend-mode: screen"/>
+        <!-- the red line down the middle of the face -->
+        <rect class="spine" x="297.5" y="36" width="5" height="290" fill="#ff3b28" filter="url(#glow)"/>
+        <rect x="299.3" y="40" width="1.4" height="280" fill="#ffe2d8"/>
+        <path class="spine" d="M300 330 L292 352 L300 364 L308 352 Z" fill="#ff3b28" filter="url(#glow)"/>
+        <ellipse class="mouth-glow" cx="300" cy="545" rx="62" ry="46" fill="url(#eyeGlow)"/>
+        <g class="mouth" stroke="#ff3b28" stroke-width="3.5" stroke-linecap="round" filter="url(#glow)">
+          <line x1="300" y1="484" x2="300" y2="590"/>
         </g>
-        <circle cx="250" cy="250" r="160" fill="none" stroke="rgba(255,98,74,.5)" stroke-width="1"/>
-        <g class="spin rev" style="--t:22s">
-          <circle cx="250" cy="250" r="140" fill="none" stroke="#ff5a43" stroke-width="5" stroke-dasharray="4 10"/>
-        </g>
-        <g class="spin" style="--t:14s">
-          <circle cx="250" cy="250" r="112" fill="none" stroke="#ff7a52" stroke-width="2" stroke-dasharray="160 60 40 60"/>
-        </g>
-        <circle class="core-glow" cx="250" cy="250" r="100" fill="url(#g-core)"/>
-        <circle cx="250" cy="250" r="44" fill="none" stroke="#ffe3d9" stroke-opacity=".8" stroke-width="2"/>
-        <circle cx="250" cy="250" r="20" fill="#fff2e0"/>
       </svg>
     </button>
-    <div class="hint" id="hint">Tap the core to speak</div>
+    <!-- what N said last, like subtitles under the face -->
+    <div class="caption" id="caption" hidden><b>N</b><span id="captionText"></span></div>
+    <div class="hint" id="hint">Tap the face to speak</div>
     <!-- live transcript: fills in while you talk; fix any wrong word, then send -->
     <form class="vbox panel" id="vform" hidden>
       <label for="vtext" class="label" id="vlabel">Listening…</label>
@@ -376,13 +503,36 @@ function add(cls, text, rich) {
   log.append(d);
 }
 
+// Which brain answered: a small tag under each reply, and the label beside the core.
+// "cloud · gpt-oss-120b", "local · qwen3.5:9b", or "direct" (a clear command, no brain needed)
+function brainTag(brain) {
+  const t = document.createElement('div');
+  t.className = 'brain-tag ' + brain.split(' ')[0];
+  t.textContent = brain === 'direct' ? 'DIRECT COMMAND' : brain.toUpperCase();
+  log.append(t);
+}
+function showBrain(brain) {
+  const kind = brain.split(' ')[0];
+  $('ai-link').textContent = { cloud: 'Cloud', local: 'Local', direct: 'Direct' }[kind] || brain;
+  $('ai-link').title = brain;
+  $('ai-link').className = 'brain-' + kind;
+}
+
 // ---------- chat: the whole conversation is drawn from the server, so every screen matches ----------
 async function load() {
   try {
     const d = await api('/messages');
     log.replaceChildren();
     if (!d.messages.length && !d.waiting.length) add('note', 'No messages yet. Say hello.');
-    d.messages.forEach(m => add(m.role, m.content, m.role === 'assistant'));
+    d.messages.forEach(m => { add(m.role, m.content, m.role === 'assistant'); if (m.brain) brainTag(m.brain); });
+    const lastN = [...d.messages].reverse().find(m => m.brain);
+    if (lastN) showBrain(lastN.brain);
+    const said = [...d.messages].reverse().find(m => m.role === 'assistant');
+    if (said) {
+      const text = said.content.replace(/[*#`_>]/g, '').replace(/\s+/g, ' ').trim();
+      $('captionText').textContent = text.length > 140 ? text.slice(0, 137).trimEnd() + '…' : text;
+    }
+    $('caption').hidden = !said;
     d.waiting.forEach(t => add('user waiting', t));
     if (d.waiting.length) add('note', NOTES[d.state] ?? NOTES['']);
     log.scrollTop = log.scrollHeight;
@@ -413,14 +563,31 @@ $('game').onclick = async () => {
   loadDash();
 };
 
+// Brain switch: Cloud (Groq while its free limit lasts, then local) or Local (only this laptop)
+let brainMode = 'cloud';
+$('brainbtn').onclick = async () => {
+  const b = $('brainbtn'), mode = brainMode === 'cloud' ? 'local' : 'cloud';
+  b.disabled = true;
+  try {
+    brainMode = (await api('/brain', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                       body: JSON.stringify({ mode }) })).mode;
+    status.textContent = brainMode === 'local' ? 'Local brain: answers stay on this laptop.' : 'Cloud brain: Groq answers while its free limit lasts.';
+  } catch (err) { status.textContent = err.message; }
+  b.disabled = false;
+  loadDash();
+};
+
 let spoken = false;  // true when the message came from the mic, so the reply is read aloud
+// "read my unread emails aloud", "read it out loud": N speaks the whole reply, typed or spoken
+const READ_ALOUD = /\b(read|say|speak)\b[\s\S]*\b(aloud|loud|out)\b/i;
 async function ask(text, aloud = false) {
   if (!aloud) openChat();  // a spoken question keeps the reactor in view; the chat still records it
   send.disabled = true;
   try {
     const d = await api('/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
                                    body: JSON.stringify({ message: text }) });
-    if (aloud && !d.queued) say(d.reply);
+    const full = READ_ALOUD.test(text);
+    if ((aloud || full) && !d.queued) say(d.reply, full);
   } catch (err) { status.textContent = err.message; }
   await load();
   send.disabled = false;
@@ -494,6 +661,29 @@ function drawSystem(s) {
   $('music').textContent = { connected: 'Spotify connected', 'not connected': 'Spotify not connected',
                              'not set up': 'Spotify not set up (see README)' }[s.spotify] || '--';
   $('sp-connect').hidden = s.spotify !== 'not connected';
+  if (s.brain) {  // cloud (Groq) when it can, local as backup; the note says why it's local right now
+    // on the local brain, say why: "Groq free limit used up: local brain until about 18:40"
+    $('brain').textContent = s.brain.brain === 'local' && s.brain.note ? s.brain.note : s.brain.label;
+    $('brain').title = s.brain.note || '';
+    $('brain-where').textContent = s.brain.brain === 'cloud' ? 'cloud' : 'local';
+    // before the first reply, the core's label shows which brain is ready
+    if ($('ai-link').textContent === '--') showBrain(s.brain.brain + ' · ' + s.brain.label.replace('Groq ', ''));
+    brainMode = s.brain.mode;
+    if (!$('brainbtn').disabled) $('brainbtn').textContent = `🧠 Brain: ${brainMode === 'local' ? 'Local' : 'Cloud'}`;
+    $('brainbtn').setAttribute('aria-pressed', String(brainMode === 'cloud'));
+    // cloud monitor: tokens left today across both Groq models; hover for each model and requests left
+    const lim = s.brain.limits || [];
+    $('cloud-row').hidden = !lim.length;  // no Groq key: nothing to count
+    if (lim.length) {
+      const k = n => n >= 1000 ? `${Math.round(n / 1000)}K` : String(n);
+      const left = lim.reduce((a, m) => a + m.tokens_left, 0), all = lim.reduce((a, m) => a + m.tokens_limit, 0);
+      $('cloud-left').textContent = `${k(left)} left`;
+      $('cloud-bar').style.width = `${Math.round(100 * left / all)}%`;
+      $('cloud-row').title = lim.map(m => `${m.model}: ${k(m.tokens_left)} of ${k(m.tokens_limit)} tokens left today` +
+        (m.requests_left != null ? `, ${m.requests_left} of ${m.requests_limit} requests` : '') +
+        (m.rest_until ? `, resting until ${m.rest_until}` : '')).join('\n') + '\nLocal brain: no limit.';
+    }
+  }
 
   const g = s.gpu;
   $('gpu').textContent = g ? `${(g.used_mib / 1024).toFixed(1)}/${(g.total_mib / 1024).toFixed(0)} GB · ${g.temp_c}°C` : 'n/a';
@@ -527,12 +717,12 @@ function tick() {
 let dashTimer = null;
 function connect() {
   const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-  ws.onopen = () => { $('link').textContent = $('ai-link').textContent = 'Online'; load(); loadDash(); };
+  ws.onopen = () => { $('link').textContent = 'Online'; load(); loadDash(); };
   ws.onmessage = () => {
     load();
     clearTimeout(dashTimer); dashTimer = setTimeout(loadDash, 500);  // several changes in a row: one refresh
   };
-  ws.onclose = () => { $('link').textContent = $('ai-link').textContent = 'Reconnecting'; setTimeout(connect, 3000); };
+  ws.onclose = () => { $('link').textContent = 'Reconnecting'; setTimeout(connect, 3000); };
 }
 
 // ---------- voice: the reactor and the feed follow the sound ----------
@@ -560,11 +750,42 @@ function sentences(text) {
   const parts = text.replace(/\*\*/g, '').split(/(?<=[.!?])\s+|\n+/).map(s => s.trim()).filter(Boolean);
   const out = [];  // join tiny pieces ("1.", "OK.") onto the next so each request is worth making
   for (const p of parts) out.length && out[out.length - 1].length < 40 ? out[out.length - 1] += ' ' + p : out.push(p);
+  // a long first sentence: speak its first clause on its own, so N's voice starts sooner
+  const m = out[0] && out[0].length > 90 && out[0].slice(30).match(/^(.*?[,;:])\s/);
+  if (m) out.splice(0, 1, out[0].slice(0, 30 + m[1].length), out[0].slice(30 + m[0].length));
   return out;
 }
+// N's voice: a deep "devil robot". Kokoro's deepest voice is made a little fast, then played slower, which
+// drops it ~3 semitones at normal pace; a ring modulator adds the robot buzz, a very short echo fed back on
+// itself makes it metallic, and soft distortion adds grit. ROBOT = null gives N's plain voice.
+// metal: 12 ms rings at ~83 Hz, just above the lowered voice (~75 Hz), a deep drone rather than a tinny one
+const ROBOT = { rate: 0.86, ring: 40, ringMix: 0.4, metal: 0.012, metalFeedback: 0.5, drive: 2.2, bass: 6 };
+function robotChain(ctx) {  // -> { input, output } nodes; built once (also used offline to test it)
+  const input = ctx.createGain(), output = ctx.createGain();
+  if (!ROBOT) { input.connect(output); return { input, output }; }
+  const bass = ctx.createBiquadFilter(); bass.type = 'lowshelf'; bass.frequency.value = 200; bass.gain.value = ROBOT.bass;
+  input.connect(bass);
+  const ring = ctx.createGain(); ring.gain.value = 0;  // voice x a low hum = the classic robot buzz
+  const osc = ctx.createOscillator(); osc.frequency.value = ROBOT.ring; osc.connect(ring.gain); osc.start();
+  bass.connect(ring);
+  const wet = ctx.createGain(); wet.gain.value = ROBOT.ringMix; ring.connect(wet);
+  const dry = ctx.createGain(); dry.gain.value = 1 - ROBOT.ringMix; bass.connect(dry);  // keeps the words clear
+  const mix = ctx.createGain(); wet.connect(mix); dry.connect(mix);
+  const metal = ctx.createDelay(); metal.delayTime.value = ROBOT.metal;
+  const fb = ctx.createGain(); fb.gain.value = ROBOT.metalFeedback;
+  mix.connect(metal); metal.connect(fb); fb.connect(metal);
+  const grit = ctx.createWaveShaper(), curve = new Float32Array(1024);
+  for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(ROBOT.drive * (i / 511.5 - 1)) / Math.tanh(ROBOT.drive);
+  grit.curve = curve;
+  mix.connect(grit); metal.connect(grit);
+  output.gain.value = 0.7;  // the echo and distortion add loudness
+  grit.connect(output);
+  return { input, output };
+}
+let voiceFx = null;
 async function synth(text) {
   const r = await fetch('/voice/speak', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                          body: JSON.stringify({ text: text.slice(0, 4000) }) });
+                                          body: JSON.stringify({ text: text.slice(0, 4000), speed: ROBOT ? 1 / ROBOT.rate : 1 }) });
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || 'Could not speak');
   return r.blob();
 }
@@ -573,8 +794,12 @@ function play(blob) {
   return new Promise(resolve => {
     const el = new Audio(URL.createObjectURL(blob));
     audio();
-    follow(actx.createMediaElementSource(el), true);
-    el.onended = el.onerror = el.onpause = () => { if (playing === el) playing = null; release(); resolve(); };
+    voiceFx ??= robotChain(actx);
+    if (ROBOT) { el.preservesPitch = false; el.playbackRate = ROBOT.rate; }  // slower = deeper
+    const src = actx.createMediaElementSource(el);
+    src.connect(voiceFx.input);
+    follow(voiceFx.output, true);
+    el.onended = el.onerror = el.onpause = () => { if (playing === el) playing = null; src.disconnect(); release(); resolve(); };
     playing = el;
     el.play().catch(resolve);
   });
@@ -587,9 +812,11 @@ function stopSpeech() {  // you talked over N: it goes quiet at once
 let speech = 0;  // a newer reply stops an older one
 let speaking = false;  // while N talks, only "Hey N ..." or "stop" from you counts (N doesn't say those)
 const SPOKEN_SENTENCES = 3;  // longer replies: the rest stays on screen
-async function say(text) {
-  let parts = sentences(text);
-  if (parts.length > SPOKEN_SENTENCES) parts = [...parts.slice(0, SPOKEN_SENTENCES), 'The rest is on screen.'];
+const READ_ALL_SENTENCES = 400;  // "read it aloud": the whole reply (5 emails is ~100 sentences)
+async function say(text, full = false) {
+  let parts = sentences(text.replace(/https?:\/\/\S+/g, 'link'));  // web addresses aren't read letter by letter
+  const max = full ? READ_ALL_SENTENCES : SPOKEN_SENTENCES;
+  if (parts.length > max) parts = [...parts.slice(0, max), 'The rest is on screen.'];
   const me = ++speech;
   speaking = true;
   try {
@@ -605,6 +832,25 @@ async function say(text) {
 
 const canvas = $('wave'), g2 = canvas.getContext('2d');
 const buf = new Float32Array(1024);
+let smooth = 0;  // eased loudness, so the waves swell and settle instead of flickering
+// an HD picture of the face, if you've added one; without it the drawn face stays
+$('robotImg').onload = () => $('reactor').classList.add('photo');
+$('robotImg').src = '/robot';
+// red sparks floating around the face; a fixed seed so they sit in the same places every time
+{
+  let seed = 7;
+  const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  for (let i = 0; i < 46; i++) {
+    const a = rnd() * Math.PI * 2, r = 150 + rnd() * 150;
+    const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    c.setAttribute('cx', (300 + Math.cos(a) * r).toFixed(1));
+    c.setAttribute('cy', (330 + Math.sin(a) * r).toFixed(1));
+    c.setAttribute('r', (.8 + rnd() * 1.6).toFixed(1));
+    c.setAttribute('class', 'spark');
+    c.style.animationDelay = `-${(rnd() * 3).toFixed(2)}s`;
+    $('sparks').append(c);
+  }
+}
 function frame(t) {
   const w = canvas.clientWidth, h = canvas.clientHeight, dpr = devicePixelRatio || 1;
   if (canvas.width !== w * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
@@ -624,17 +870,20 @@ function frame(t) {
   root.setProperty('--jx', ((Math.random() - .5) * shake).toFixed(2));
   root.setProperty('--jy', ((Math.random() - .5) * shake).toFixed(2));
 
-  g2.strokeStyle = '#ff5a43'; g2.lineWidth = 1.6; g2.shadowColor = '#ff5a43'; g2.shadowBlur = 8;
-  g2.beginPath();
-  const bars = 96;
-  for (let i = 0; i < bars; i++) {
-    const x = (i + .5) * w / bars;
-    const v = source ? Math.abs(buf[Math.floor(i * buf.length / bars)]) * 3.2
-                     : reduce ? 0 : .03 + .02 * Math.sin(t / 700 + i / 5);  // calm idle line
-    const a = Math.min(1, v) * (h / 2 - 2);
-    g2.moveTo(x, h / 2 - a - 1); g2.lineTo(x, h / 2 + a + 1);
+  // the voice feed: glowing waves, tallest in the middle, fading to a flat line at both ends
+  smooth += (level - smooth) * .25;
+  const amp = (reduce ? 0 : .06) + smooth * .94, time = reduce ? 0 : t / 1000;
+  const waves = [['#ff4433', 2.2, 1, 5.5, 3.1], ['rgba(255,120,90,.7)', 1.3, .7, 8.3, -4.2], ['rgba(120,180,255,.45)', 1, .45, 3.7, 2.3]];
+  for (const [color, width, size, freq, speed] of waves) {
+    g2.strokeStyle = color; g2.lineWidth = width; g2.shadowColor = color; g2.shadowBlur = 12;
+    g2.beginPath();
+    for (let x = 0; x <= w; x += 2) {
+      const u = x / w, bell = Math.exp(-(((u - .5) / .2) ** 2));
+      const y = h / 2 + Math.sin(u * freq * Math.PI * 2 + time * speed) * bell * amp * size * (h / 2 - 3);
+      x ? g2.lineTo(x, y) : g2.moveTo(x, y);
+    }
+    g2.stroke();
   }
-  g2.stroke();
   requestAnimationFrame(frame);
 }
 
@@ -644,14 +893,7 @@ const mic = $('mic'), reactor = $('reactor');
 const vform = $('vform'), vtext = $('vtext'), vsend = $('vsend'), vlabel = $('vlabel');
 let recorder = null, liveBusy = false, take = 0;
 let edited = false;  // once you type in the box, N stops replacing your words with its own
-let autoSend = null;  // hands-free: sends by itself unless you touch the text
-function holdAutoSend() {
-  if (!autoSend) return;
-  clearTimeout(autoSend); autoSend = null;
-  vlabel.textContent = '✎ Fix any word, then Send';
-}
-vtext.oninput = () => { edited = true; vform.classList.remove('live'); holdAutoSend(); };
-vtext.onfocus = holdAutoSend;
+vtext.oninput = () => { edited = true; vform.classList.remove('live'); };
 async function toggleMic() {
   if (recorder) { recorder.stop(); return; }
   if (chat.open) chat.close();  // the transcript box sits under the reactor
@@ -695,7 +937,7 @@ async function toggleMic() {
   recorder.start(700);  // a chunk every 0.7 s feeds the live words
   mic.textContent = '⏹'; $('hint').textContent = 'Recording… tap again to stop';
 }
-function closeVoice() { clearTimeout(autoSend); autoSend = null; vform.hidden = true; $('hint').hidden = false; take++; }
+function closeVoice() { vform.hidden = true; $('hint').hidden = false; take++; }
 vform.onsubmit = e => {
   e.preventDefault();
   const text = vtext.value.trim();
@@ -749,12 +991,11 @@ function heard(frames) {
   }).catch(() => {});
 }
 
-function command(text) {  // show it for a moment so a wrong word can still be fixed, then send
+function command(text) {  // sent at once (it used to wait 2 s for corrections); the caption shows what was heard
   if (chat.open) chat.close();
-  vtext.value = text; edited = false; vform.classList.remove('live');
-  vlabel.textContent = '✎ Sending in 2 s… tap the text to change it';
-  vform.hidden = false; $('hint').hidden = true; $('hint').textContent = 'Say "Hey N, …"';
-  autoSend = setTimeout(() => { autoSend = null; vform.requestSubmit(); }, 2000);
+  $('hint').textContent = 'Say "Hey N, …"';
+  $('captionText').textContent = `“${text}”`; $('caption').hidden = false;
+  ask(text, true);
 }
 
 async function startHandsFree() {

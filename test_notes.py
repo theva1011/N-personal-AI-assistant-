@@ -8,6 +8,7 @@ from datetime import date
 
 os.environ["N_VAULT"] = tempfile.mkdtemp()
 os.environ["JARVIS_DB"] = os.path.join(tempfile.mkdtemp(), "test.db")
+os.environ["N_CLOUD"] = "off"  # never use the real Groq key in self-checks
 
 from pathlib import Path  # noqa: E402
 

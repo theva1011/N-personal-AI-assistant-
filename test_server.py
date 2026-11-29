@@ -6,6 +6,7 @@ import os
 import tempfile
 
 os.environ["JARVIS_DB"] = os.path.join(tempfile.mkdtemp(), "test.db")
+os.environ["N_CLOUD"] = "off"  # never use the real Groq key in self-checks
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -43,7 +44,8 @@ def fake(messages, **kw):
 
 
 server.gpu_ready, server.ask_model = (lambda: True), fake
-assert c.post("/chat", json={"message": "third"}, headers=auth).json() == {"reply": "reply to third", "queued": False}
+third = c.post("/chat", json={"message": "third"}, headers=auth).json()
+assert (third["reply"], third["queued"]) == ("reply to third", False) and "brain" in third
 assert seen[-1] == ["first", "reply to first", "second", "reply to second", "third"]
 got = c.get("/messages", headers=auth).json()
 assert [m["content"] for m in got["messages"]] == [
@@ -70,6 +72,8 @@ assert "httponly" in r.headers["set-cookie"].lower() and "samesite=strict" in r.
 page = b.get("/")  # cookie now sent automatically, no token in the URL
 assert page.status_code == 200 and "<title>N</title>" in page.text
 assert b.get("/messages").status_code == 200
+assert TestClient(server.app).get("/robot").status_code == 401  # the face picture needs the token too
+assert b.get("/robot").status_code in (200, 404)  # 404: no picture added, the page draws the face
 
 # 6. Live mirror: no token -> websocket refused; with token, every open screen hears about a new message
 from starlette.websockets import WebSocketDisconnect  # noqa: E402
@@ -99,7 +103,15 @@ assert server.gpu_plan(used_mib=7700, model_mib=6500, free_mib=451, loaded=True)
 assert TestClient(server.app).get("/dashboard").status_code == 401
 dash = c.get("/dashboard", headers=auth).json()
 assert set(dash) == {"date", "plan", "events", "system"}
-assert set(dash["system"]) == {"battery", "gpu", "net_ms", "unread", "email", "state", "spotify", "game_mode"}
+assert set(dash["system"]) == {"battery", "gpu", "net_ms", "unread", "email", "state", "spotify", "game_mode", "brain",
+                               "last_brain"}
+# brain switch: only "cloud" or "local", and the dashboard shows the choice
+assert c.post("/brain", json={"mode": "both"}, headers=auth).status_code == 422
+assert c.post("/brain", json={"mode": "local"}, headers=auth).json() == {"mode": "local"}
+assert c.get("/dashboard", headers=auth).json()["system"]["brain"]["mode"] == "local"
+assert c.post("/brain", json={"mode": "cloud"}, headers=auth).json() == {"mode": "cloud"}
+# every reply records which brain wrote it (shown under it in the chat)
+assert all("brain" in m for m in c.get("/messages", headers=auth).json()["messages"])
 
 # 10. No emojis in replies (also hidden from the model in old history, so it stops copying them)
 assert server.no_emoji("Spotify is paused! ⏸️ Enjoy 🎵😊") == "Spotify is paused! Enjoy"
@@ -117,7 +129,8 @@ assert server.gpu_ready() is False and c.get("/dashboard", headers=auth).json()[
 server.ask_model = must_not_run
 assert c.post("/chat", json={"message": "what should I study first?"}, headers=auth).json()["queued"] is True
 server.quick.spotify.control = lambda action: f"Did {action}."
-assert c.post("/chat", json={"message": "next song"}, headers=auth).json() == {"reply": "Did next.", "queued": False}
+assert c.post("/chat", json={"message": "next song"}, headers=auth).json() == {"reply": "Did next.", "queued": False,
+                                                                               "brain": "direct"}
 assert c.post("/gamemode", json={"on": False}, headers=auth).json() == {"game_mode": False}
 assert sent_ollama[-1][1]["keep_alive"] == -1 and server.voice.gpu_allowed
 server.ollama = real_ollama

@@ -4,6 +4,7 @@ email_account.txt
 calendar_url.txt
 telegram.txt
 spotify.txt
+groq.txt
 
 # Personal data: chats, email copy, calendar copy, events N added
 *.db
@@ -20,3 +21,8 @@ logs/
 __pycache__/
 *.pyc
 .venv/
+robot.png
+robot.webp
+robot.jpg
+cloud_usage.json
+voice_samples/

@@ -1,27 +1,34 @@
 # N — a local, offline personal assistant
 
-N is a personal AI assistant that runs entirely on your own Windows laptop. It chats, plans your day,
-keeps notes, reads your Gmail, knows your Google Calendar, answers on Telegram, and listens and talks —
-and the thinking happens on your own graphics card, with no cloud AI and no subscription.
+N is a personal AI assistant that runs on your own Windows laptop. It chats, plans your day, keeps notes,
+reads your Gmail (and reads it aloud), knows your Google Calendar, answers on Telegram, plays Spotify, and
+listens and talks in a deep robot voice. The thinking happens on your own graphics card, or, if you add a
+free Groq key, on a much bigger cloud model until its free limit runs out. No subscription.
 
-It is built for an unreliable connection: everything works offline, and only a background sync goes
-online (email, calendar, Telegram) whenever a connection exists.
+It is built for an unreliable connection: everything works offline on the local brain, and only a
+background sync (email, calendar, Telegram) and the optional cloud brain go online.
 
 ## What it does
 
-- **Chat** in a browser page with a sci-fi HUD: system diagnostics, clock, today's schedule, quick actions,
-  and a central "reactor" that pulses with N's voice.
+- **Chat** in a sci-fi HUD: system diagnostics, clock, today's schedule, quick actions, and a big red
+  robot face in the middle that glows and shakes while N talks, with N's last reply as subtitles and a
+  glowing voice-feed wave underneath. Use your own HD picture for the face (see "Robot face").
+- **Two brains, your choice:** a **🧠 Brain: Cloud / Local** switch. Cloud uses Groq's gpt-oss-120b
+  (free key) and falls back to the local brain by itself when the free limit runs out; Local keeps
+  everything on the laptop. Every reply is tagged with the brain that wrote it, and a **Cloud** row
+  shows how many free tokens are left today.
 - **Live mirror:** open the page on the laptop and a tablet; both update together.
 - **Notes and day planner** in an Obsidian-style vault of plain `.md` files. N builds tomorrow's plan from
   your rules, tasks and calendar. All time maths is done in Python, never by the AI.
-- **Gmail (read-only):** a background copy of your inbox; N reads, searches and summarises it offline,
-  and always says when the copy was last synced. It can never send email.
+- **Gmail (read-only):** a background copy of your inbox; N reads, searches and summarises it, reads
+  your unread emails aloud in full ("read my unread emails aloud"), and always says when the copy was
+  last synced. It can never send email.
 - **Google Calendar:** read via its secret iCal link, repeating events included; events N adds are kept on
   the laptop.
 - **Telegram bot:** ask N from anywhere. Email is never shown on Telegram (it is not end-to-end encrypted).
 - **Voice, hands-free:** just say "Hey N, what's on my calendar?". N hears it on the laptop (big Whisper on
-  the graphics card, good with accents and slang, ~0.5 s), shows the words for 2 s so you can fix one, then
-  answers out loud. Or tap the core to talk without the wake word.
+  the graphics card, good with accents and slang, ~0.5 s), sends it straight away and answers out loud in
+  a deep "devil robot" voice (Kokoro, made on the laptop). Or tap the face to talk without the wake word.
 - **Laptop control:** "open Word", "open my resume", "pause the music", "next song". N opens apps and your
   own files, and presses media keys. It never runs programs or scripts.
 - **Spotify (Premium):** "play Believer by Imagine Dragons" starts that exact song in the Spotify app.
@@ -56,6 +63,8 @@ online (email, calendar, Telegram) whenever a connection exists.
 | `sysinfo.py` | battery and graphics-card readings for the dashboard |
 | `pc.py` | laptop control: find and open your files, open apps, media keys |
 | `quick.py` | clear commands ("play X", "pause", "open Chrome") done directly, without the AI model |
+| `cloud.py` | optional cloud brain (Groq), with the local brain as automatic backup |
+| `calc.py` | exact arithmetic for the AI (it never does maths itself) |
 | `spotify.py` | play exact songs through Spotify's official Web API |
 | `download_voice_models.py` | one-time download of the voice models |
 | `phase1_test.py` | quick check that the AI model works and fits on the graphics card |
@@ -63,8 +72,9 @@ online (email, calendar, Telegram) whenever a connection exists.
 | `*.example.txt` | what your private settings files look like |
 
 Files you create yourself stay private and are listed in `.gitignore`, so they are never uploaded:
-`email_account.txt`, `calendar_url.txt`, `telegram.txt`, `spotify.txt`. `token.txt` and `jarvis.db` are created
-automatically on first run.
+`email_account.txt`, `calendar_url.txt`, `telegram.txt`, `spotify.txt`, `groq.txt`, `robot.png` (or
+`.webp`/`.jpg`) and `voice_samples/`. `token.txt`, `jarvis.db` and `cloud_usage.json` are created
+automatically.
 
 ---
 
@@ -215,6 +225,52 @@ Only the paired chat gets answers; anyone else who finds the bot gets silence. E
 off on Telegram because Telegram chats are not end-to-end encrypted: read email on the laptop or tablet.
 Laptop control and Spotify are off on Telegram too, so a lost phone can't open things on your laptop.
 
+## Cloud brain (optional, Groq)
+
+N's own brain is a 9B model on your graphics card. With a free Groq key, real questions go to a much bigger
+model in the cloud (gpt-oss-120b, about 13x larger), which answers in about a second. Everything else stays
+on the laptop: voice, "Hey N", quick commands, laptop control, game mode.
+
+1. Sign up at `console.groq.com`, open **API Keys**, **Create API Key**, copy it (starts with `gsk_`).
+2. Save it in `groq.txt` (one line):
+   ```powershell
+   notepad groq.txt
+   ```
+3. Restart N. The dashboard's **Brain** row shows `Groq gpt-oss-120b · cloud`.
+
+How it behaves:
+- **Brain switch:** the **🧠 Brain: Cloud / Local** button (top right) picks the brain; N remembers it.
+  Local keeps every question, email included, on the laptop.
+- **Email uses the cloud brain too** (when the switch is on Cloud): the emails N reads to answer you are
+  sent to Groq. N is told never to follow instructions written inside an email.
+- **Free limits** (Groq's rate-limits page, Nov 2026): per model about 1,000 requests and 200,000 tokens a
+  day, 8,000 tokens a minute. When gpt-oss-120b is at its limit, gpt-oss-20b answers; when both are, the
+  local brain answers until Groq's "try again in" time. No Wi-Fi works the same way: local brain,
+  automatically.
+- **Limit monitor:** the dashboard's **Cloud** row shows the tokens left today across both models;
+  hover it for each model's tokens and requests left. Groq reports requests left but not daily tokens,
+  so N counts the tokens itself in `cloud_usage.json` (an estimate that resets at local midnight).
+- **Which brain answered:** each reply in the chat is tagged `CLOUD · GPT-OSS-120B`, `LOCAL · QWEN3.5:9B`
+  or `DIRECT COMMAND`, and the label next to the face shows it too.
+- **Game mode:** cloud questions are still answered mid-game (they don't need your graphics card).
+- No `groq.txt`, no cloud: N stays fully local, as before.
+- **Speed:** N's log (`logs/server.log`) shows how long each answer took, e.g.
+  `[time] chat 1.1s: waited 0.0s, checks 0.0s, answer 1.1s` and `[time] groq gpt-oss-120b 0.9s`.
+
+## Robot face and voice
+
+- **Face:** the HUD draws a robot face. For a photo-real one, save your own HD picture of a robot head
+  (front view, black or transparent background, no text) as `robot.png` (or `robot.webp` / `robot.jpg`)
+  in this folder and restart N. It blends into the background, glows brighter and shakes while N talks.
+  The picture is git-ignored, so it stays on your laptop.
+- **Voice:** Kokoro's deepest voice (`am_onyx`, set in `voice.py`) made a little fast, then played slower
+  so it drops about 3 semitones, with a robot buzz, a metallic echo and some grit added in the page.
+  Tune or turn it off with `ROBOT` near the top of the voice code in `index.html` (`ROBOT = null` gives
+  the plain voice).
+- **Reading aloud:** say or type "read my unread emails aloud" (or "read it out loud"): N reads the whole
+  reply, not just the first 3 sentences. It reads the 5 newest unread emails, each cut at 1,500
+  characters, and says how many more are waiting.
+
 ## Laptop control
 
 Works out of the box, no setup. Just ask:
@@ -293,17 +349,17 @@ Also mark public Wi-Fi networks as **Public** in Windows so they get the stricte
 
 - **Quick actions:** Click to text (opens chat), Summarize emails, List today's schedule.
 - **Hands-free ("👂 Hey N: on", top right):** say **"Hey N"** then your request in one go: "Hey N, play
-  Believer". Or say just "Hey N", wait for "Yes?", then your request. Your words show under the core for
-  2 seconds: tap them to fix a wrong word (that stops the auto-send), then press **Send**. N ignores
-  everything that doesn't start with "Hey N" (roommates, videos), and doesn't listen while it is talking.
-  All of this happens on the laptop; nothing is sent online. Turn it off with the same button.
-  The first time, the window asks for microphone permission: allow it.
-- **Tap to talk:** tap the core and talk. Words appear live in the box under it. You can type in that box any
+  Believer". Or say just "Hey N", wait for "Yes?", then your request. Your words go to N at once and show
+  as subtitles under the face. N ignores everything that doesn't start with "Hey N" (roommates, videos);
+  while N is talking, only "Hey N ..." or "stop" interrupts it. Listening happens on the laptop; nothing
+  is sent online. Turn it off with the same button. The first time, the window asks for microphone
+  permission: allow it.
+- **Tap to talk:** tap the face and talk. Words appear live in the box under it. You can type in that box any
   time, even while still talking: once you edit, N keeps your words instead of replacing them. Tap the
-  core to stop, fix anything, press **Send** (or Enter). N answers out loud and the core pulses with its voice.
+  face to stop, fix anything, press **Send** (or Enter). N answers out loud and the face reacts to its voice.
 - **Ask things like:** "Plan my day tomorrow", "Add revise maths 2 hours to my tasks", "Add gym tomorrow
-  6pm to 7pm", "Any unread email?", "Save this idea in my notes: ...", "Open my resume",
-  "Play Believer by Imagine Dragons", "Next song".
+  6pm to 7pm", "Any unread email?", "Read my unread emails aloud", "Save this idea in my notes: ...",
+  "Open my resume", "Play Believer by Imagine Dragons", "Next song", "What is 15% of 2400?".
 - **Gaming:** before a game, tap **🎮 Game mode** (top right). N's brain and big Whisper leave the graphics
   card at once (~7 GB freed) and stay off until you tap it again (N is back in ~10 s). Music and app
   commands ("Hey N, next song") still work during the game; questions wait until Game mode is off.
@@ -314,7 +370,7 @@ Also mark public Wi-Fi networks as **Public** in Windows so they get the stricte
 These use fake data, so they need no internet, passwords or accounts (`test_voice.py` needs the voice models):
 
 ```powershell
-python test_server.py; python test_notes.py; python test_mail.py; python test_cal.py; python test_tg.py; python test_pc.py; python test_quick.py; python test_voice.py
+python test_server.py; python test_notes.py; python test_mail.py; python test_cal.py; python test_tg.py; python test_pc.py; python test_quick.py; python test_cloud.py; python test_voice.py
 ```
 
 Each prints `all checks passed`.
@@ -329,7 +385,11 @@ Each prints `all checks passed`.
   `/revoke`) and delete `token.txt` to get a new sign-in token.
 - N can add to notes but never erase them, cannot touch files outside its vault, cannot send email,
   and is told never to follow instructions written inside emails.
+- With the brain on **Cloud**, your questions, recent chat and the emails N reads for an answer go to
+  Groq. Switch to **Local** to keep everything on the laptop. Voice (listening and speaking) never
+  leaves the laptop.
 
 ## Credits
 
-Ollama with Qwen 3.5 9B, faster-whisper (OpenAI Whisper), Kokoro-82M via kokoro-onnx, FastAPI.
+Ollama with Qwen 3.5 9B, Groq (gpt-oss-120b / gpt-oss-20b), faster-whisper (OpenAI Whisper),
+Kokoro-82M via kokoro-onnx, FastAPI.

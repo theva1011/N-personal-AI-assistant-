@@ -6,6 +6,7 @@ import os
 import tempfile
 
 os.environ["JARVIS_DB"] = os.path.join(tempfile.mkdtemp(), "test.db")
+os.environ["N_CLOUD"] = "off"  # never use the real Groq key in self-checks
 os.environ["N_VAULT"] = tempfile.mkdtemp()
 
 import quick  # noqa: E402

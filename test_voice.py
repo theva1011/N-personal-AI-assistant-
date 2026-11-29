@@ -9,6 +9,7 @@ import time
 import wave
 
 os.environ["JARVIS_DB"] = os.path.join(tempfile.mkdtemp(), "test.db")
+os.environ["N_CLOUD"] = "off"  # never use the real Groq key in self-checks
 os.environ["N_VAULT"] = tempfile.mkdtemp()
 
 from fastapi.testclient import TestClient  # noqa: E402
@@ -79,11 +80,21 @@ assert r["wake"] and "calendar" in r["command"].lower(), r
 other = c.post("/voice/speak", json={"text": "I think we should order pizza tonight."}, headers=auth).content
 assert c.post("/voice/listen?wake=true", content=other, headers=auth).json()["wake"] is False
 
+# 5b. Whisper sometimes drops "Hey N" when hinted with it (seen in the log with a real voice): the second,
+# hint-free look at the sentence's start still finds it, and the first pass's text becomes the command
+real_hear = voice._hear
+voice._hear = lambda samples, live=False, hint=None, english=False: (
+    "can you change the song to Believer?" if hint else "Hey N, can you")
+assert voice.hear_wake(hey) == ("Hey N, can you change the song to Believer?", True, "Can you change the song to Believer?")
+voice._hear = lambda samples, live=False, hint=None, english=False: "I think we should order pizza."
+assert voice.hear_wake(other)[1] is False  # no "Hey N" in either pass: still ignored
+voice._hear = real_hear
+
 # 6. Games: big Whisper leaves the graphics card and the processor model takes over
 gpu_model = voice.final_ear()[0]
 voice.release_gpu()
 assert voice.GPU_DIR not in voice._ears and voice.final_ear()[0] is not gpu_model
-assert "maths" in voice.listen(r_clip := c.post("/voice/speak", json={"text": "Revise maths."}, headers=auth).content).lower()
+assert "math" in voice.listen(r_clip := c.post("/voice/speak", json={"text": "Revise maths."}, headers=auth).content).lower()
 voice.use_gpu()
 print("on GPU:", voice.HAS_GPU_LIBS and voice.GPU_DIR.exists())
 
